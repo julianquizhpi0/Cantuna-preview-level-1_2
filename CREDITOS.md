@@ -1,31 +1,32 @@
-# Créditos y procedencia de recursos
+# Créditos
 
-- Leyenda: Cantuña y el atrio de San Francisco (Quito, Ecuador).
-- Concurso: ESPOL, PyWeekend 19.ª edición.
-- Integrantes: completar los nombres y usuarios de GitHub del equipo.
-- Código GDScript y PNG: generados para este prototipo con asistencia de ChatGPT. Los gráficos se crearon mediante dibujo digital programático, sin copiar los recursos de la imagen de referencia. No se incluyeron paquetes externos de sprites, scripts de terceros ni música.
-- La imagen aportada por el usuario sirvió como referencia de estilo; no está incluida en el juego.
-- Revisar con la coordinación las reglas de IA y autoría; completar la atribución y licencias que correspondan a los aportes del equipo.
+## Cantuña: El pacto de medianoche
 
-## Actualización visual
-Cantuña provisto por el equipo (verificar procedencia y licencia); personajes secundarios y atlas de referencia generados con IA, procesados para este paquete. No se incluyen recursos descargados ni de pago. Consultar directrices de concurso sobre arte IA y conservar créditos.
+Proyecto participante en la 19.ª edición del PyWeekend, ESPOL.
 
-## Ampliación del nivel 1
-Se conservaron los sprites anteriores. Los cuatro objetos nuevos (flor, tronco, muñeco y cofre) se dibujaron mediante código con apoyo de IA. Interfaz: tema de Godot y fuentes del sistema/fuente interna; no se distribuyen tipografías externas. Código ampliado con asistencia de IA. Completar créditos de integrantes y confirmar directrices del concurso.
+| Integrante | Usuario de GitHub | Participación |
+| --- | --- | --- |
+| Julian Ricardo Quizhpi Macias | [julianquizhpi0](https://github.com/julianquizhpi0) | Capitán |
+| Johstyn Hans Figueroa Valarezo | [johstynf-del](https://github.com/johstynf-del) | Integrante |
+| Steven Paul Flores Farias | [Sf229103-droid](https://github.com/Sf229103-droid) | Integrante |
+| Katheryn Giuliana Vargas Yepez | [Katheryn-v](https://github.com/Katheryn-v) | Integrante |
 
-- Atlas de letras pixeladas e iconos de la interfaz: dibujos originales creados para esta versión con asistencia de IA; no se distribuye ninguna tipografía de terceros.
-- Suelo ampliado: composición de las texturas del paquete previo.
+## Inspiración cultural
 
-## Recursos de esta actualización
-- `cofre_mejorado.png`, `cofre_abierto.png`, `mochila.png` y `farol.png`: sprites pixel art dibujados programáticamente para esta versión con asistencia de IA. No proceden de paquetes externos.
+Leyenda de Cantuña y el atrio de San Francisco (Quito, Ecuador), relato tradicional de transmisión oral, sin autor único identificado. Juan de Velasco dejó un antecedente escrito sobre Cantuña en su *Historia del Reino de Quito en la América Meridional* (1789); la investigación de Rina Artieda Velástegui identifica también una versión adaptada por Luis Aníbal Sánchez en el siglo XX. La narrativa del videojuego constituye una reinterpretación del relato popular.
 
-## Corrección de niveles 1 y 2
-- Paquete de audio facilitado por el equipo: 24 WAV procedurales. Complementos sonoros: 9 efectos sintetizados mediante código con apoyo de IA para el proyecto, sin grabaciones o música de terceros. Siluetas derivadas de los iconos existentes. Verificar con el equipo las condiciones de uso y las reglas de autoría del concurso.
+Referencia: [Universidad Andina Simón Bolívar](https://www.uasb.edu.ec/publicacion/cantuna-historia-y-leyenda-palabra-y-poder-versiones-de-dominacion-y-reivindicacion/).
 
-Actualización: campana, golpe de espada y desenvainado son efectos originales sintetizados mediante señales y ruido filtrado para este prototipo (apoyo de IA); no se utilizaron grabaciones externas nuevas.
+## Desarrollo y recursos
 
-### Efectos adicionales de esta actualización
-`equipar_pico.wav`, `equipar_hacha.wav` y `ataque_diablillo.wav`: sonidos sintetizados originales mediante código, con asistencia de ChatGPT. No se incorporaron grabaciones externas.
+- Diseño y adaptación del juego: equipo participante.
+- Programación GDScript, gráficos y recursos complementarios: preparados para el proyecto con asistencia de ChatGPT, conforme a la documentación de desarrollo.
+- Sprite base de Cantuña: imagen aportada por el equipo; su procedencia original debe confirmarse.
+- Personajes secundarios, mapas, atlas pixel art, iconos y objetos: generados o dibujados digitalmente para el proyecto con asistencia de IA; las imágenes de referencia no se distribuyen como archivos de referencia.
+- Música y efectos: paquete de audio facilitado por el equipo, generado proceduralmente según su documentación original, y efectos complementarios sintetizados para el proyecto.
+- Interfaz: recursos propios y fuente interna o del sistema; no se empaqueta una tipografía externa independiente.
+- Motor de desarrollo: Godot Engine ([licencia MIT](https://godotengine.org/license/)).
 
-## Procedencia y uso del paquete de audio original
-Según el LEEME original del paquete: audio generado proceduralmente, sin muestras descargadas ni melodías copiadas de canciones existentes. Puede usarse y modificarse en el proyecto.
+Agradecimientos: Escuela Superior Politécnica del Litoral (ESPOL) y organización del PyWeekend.
+
+Para más información sobre procedencia y condiciones de uso, consultar [LICENCIAS.md](LICENCIAS.md).
