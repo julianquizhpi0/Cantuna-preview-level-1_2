@@ -1,6 +1,15 @@
 extends Node2D
 
 # Este script conecta el mapa, el inventario y la interfaz del nivel 1.
+const Orientacion = preload("res://comun/orientacion.gd")
+const Notificaciones = preload("res://comun/notificaciones.gd")
+const Capitulo = preload("res://comun/capitulo.gd")
+var orientacion = Orientacion.new()
+var notificaciones
+const AmbientePueblo = preload("res://comun/ambiente_pueblo.gd")
+const CombateVisual = preload("res://comun/combate_visual.gd")
+var ambiente_pueblo = AmbientePueblo.new()
+const Pueblo = preload("res://nivel_1/scripts/pueblo.gd")
 const Inventario = preload("res://nivel_1/scripts/inventario.gd")
 const Misiones = preload("res://nivel_1/scripts/misiones.gd")
 var inventario = Inventario.new()
@@ -10,6 +19,7 @@ var energia = 100
 var experiencia = 0
 var piedras_extraidas = 0
 var piedras_colocadas = 0
+var huecos_ocupados: Array[bool] = [false, false, false]
 var construccion = 0
 var herramienta = "ninguna"
 var modal = false
@@ -17,6 +27,9 @@ var terminado = false
 var tiempo_golpe = 0.0
 var tiempo_paso = 0.0
 var modo_aviso = "inicio"
+var paginas_aviso: Array[String] = []
+var actor_aviso: Node2D
+var alerta_vida = preload("res://nivel_1/scripts/alerta_vida.gd").new()
 # Estado de las nuevas tareas y minijuegos.
 var encargo_flores = false
 var flores = 0
@@ -34,6 +47,7 @@ var aguja = 0.0
 var direccion_aguja = 1.0
 var letras = 0.0
 var mensaje_tiempo = 0.0
+var pista_timer = 11.0
 var boton_aviso = ""
 var sombra_vista = false
 var lotes_en_mochila: Array[Node2D] = []
@@ -45,7 +59,7 @@ var efectos_iniciados = false
 var turnos_forja = 0
 var margen_forja = 0.10
 var centro_forja = 0.50
-var golpes_tronco_meta = 4
+var golpes_tronco_meta = 3
 var golpes_espada_meta = 3
 
 const Presentacion = preload("res://nivel_1/scripts/presentacion.gd")
@@ -63,7 +77,25 @@ func _ready():
 	Progreso.reiniciar()
 	add_child(presentacion)
 	presentacion.preparar($Mapa, ui)
+	notificaciones = Notificaciones.new()
+	add_child(notificaciones)
+	add_child(alerta_vida)
+	alerta_vida.crear_estrellas(ui,Vector2(1075,153),1)
+	for vecino in Pueblo.crear($Mapa):
+		vecino.add_to_group("interactuable")
+	$Mapa.add_child(ambiente_pueblo)
+	ambiente_pueblo.preparar($Mapa,jugador)
+	# Los mismos seis lotes, tres flores y cofre, en rutas más compactas.
+	$Mapa/Madera1.position = Vector2(175,420)
+	$Mapa/Madera2.position = Vector2(290,450)
+	$Mapa/Madera3.position = Vector2(145,350)
+	$Mapa/Piedra1.position = Vector2(470,500)
+	$Mapa/Piedra2.position = Vector2(610,420)
+	$Mapa/Piedra3.position = Vector2(315,365)
+	$Mapa/Flor3.position = Vector2(900,350)
+	$Mapa/Cofre1.position = Vector2(110,600)
 	preparar_cuerdas()
+	orientacion.preparar(self)
 	aviso.get_node("Skip").hide()
 	precision.get_node("Golpear").focus_mode = Control.FOCUS_NONE
 	precision.get_node("Volver").focus_mode = Control.FOCUS_NONE
@@ -81,9 +113,29 @@ func _ready():
 	colocacion.get_node("Centro").pressed.connect(elegir_hueco.bind(1))
 	colocacion.get_node("Volver").pressed.connect(cerrar_colocacion)
 	actualizar_interfaz()
-	tutorial("controles", "PRIMEROS PASOS", "Muévete con WASD o las flechas. Pulsa E para interactuar cuando veas el indicador. Tu primer objetivo es hablar con Doña Rosa, al suroeste.")
+	tutorial("controles", "PRIMEROS PASOS", "WASD o flechas: muévete. E: interactúa. SHIFT: dash (3 de energía en Medio). ESC: pausa.|Habla primero con Doña Rosa, al suroeste. Sigue la flecha dorada.")
+
+	Capitulo.mostrar(self,1,"EL CONSTRUCTOR","18:00")
 
 func _process(delta):
+	if CombateVisual.congelado($Mapa,delta):
+		return
+	if not terminado:
+		Progreso.tiempo_partida += delta
+	orientacion.actualizar(delta, destino_mision(), modal or terminado)
+	ambiente_pueblo.actualizar(delta,presentacion.fase,presentacion.linterna.enabled,false,modal or terminado)
+	if terminado:
+		presentacion.completar_anochecer(delta)
+	alerta_vida.actualizar(float(vida),delta,modal or terminado)
+	if aviso.visible and is_instance_valid(actor_aviso):
+		var cam = presentacion.camara
+		var meta = actor_aviso.global_position - jugador.global_position + Vector2(144.0/cam.zoom.x,165.0/cam.zoom.y)
+		cam.position = cam.position.lerp(meta,minf(1.0,delta*6.0))
+		var punto = actor_aviso.get_global_transform_with_canvas().origin
+		aviso.position.y = 12.0 if punto.y > 325.0 else 372.0
+	elif modal:
+		var cam = presentacion.camara
+		cam.position = cam.position.lerp(Vector2(144.0/cam.zoom.x,0),minf(1.0,delta*6.0))
 	if tiempo_golpe > 0:
 		tiempo_golpe -= delta
 	if mensaje_tiempo > 0:
@@ -100,14 +152,14 @@ func _process(delta):
 
 	if aviso.visible:
 		# La frase aparece letra por letra. El botón permite saltar el efecto.
-		letras += delta * 55
+		letras += delta * 95
 		var texto = aviso.get_node("Texto")
 		texto.visible_characters = min(int(letras), texto.text.length())
 		if letras >= texto.text.length():
-			aviso.get_node("Continuar").text = "ESPACIO · " + boton_aviso.to_lower()
+			aviso.get_node("Continuar").text = "ESPACIO · siguiente" if not paginas_aviso.is_empty() else "ESPACIO · " + boton_aviso.to_lower()
 	if precision.visible:
 		# El indicador rebota automáticamente entre los extremos.
-		aguja += delta * (0.50 + (meta_forja - 3) * 0.20) * direccion_aguja
+		aguja += delta * (0.50 + (meta_forja - 3) * 0.20) * direccion_aguja * Progreso.factor_forja()
 		if aguja >= 1.0:
 			aguja = 1.0
 			direccion_aguja = -1.0
@@ -116,10 +168,12 @@ func _process(delta):
 			direccion_aguja = 1.0
 		precision.get_node("Pista/Aguja").position.x = aguja * 455.0
 	presentacion.indicar(null if modal or terminado else buscar_objeto())
-	if terminado:
-		presentacion.completar_anochecer(delta)
 	if modal or terminado:
 		return
+	pista_timer -= delta
+	if pista_timer <= 0.0 and mensaje_tiempo <= 0.0 and not aviso.visible and not precision.visible and not colocacion.visible and not panel.visible:
+		pista_timer = 14.0
+		mostrar_pista_contextual()
 	if $Mapa/Sombra.visible and jugador.position.distance_to($Mapa/Sombra.position) < 85:
 		$Mapa/Sombra.hide()
 		sombra_vista = true
@@ -129,26 +183,25 @@ func _process(delta):
 		tutorial("noche", "CAYÓ LA NOCHE", "Pulsa F para encender o apagar la linterna y recuperar el campo de visión. Si te falta energía, descansa con Doña Rosa o come con 4.")
 
 func _unhandled_key_input(event):
+	if float($Mapa.get_meta("hitstop",0.0)) > 0.0:
+		return
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if modal:
 		if precision.visible:
 			if event.keycode == KEY_SPACE:
 				golpear_forja()
-			elif event.keycode == KEY_ESCAPE:
-				volver_taller()
-		elif event.keycode == KEY_ESCAPE and panel.visible:
-			cerrar_panel()
-		elif event.keycode == KEY_ESCAPE and colocacion.visible:
-			cerrar_colocacion()
 		elif aviso.visible and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
 			cerrar_aviso()
 		return
 	if terminado:
 		return
+	if event.keycode == KEY_SHIFT:
+		usar_dash()
+		return
 	if event.keycode == KEY_F and presentacion.es_de_noche():
 		presentacion.alternar_linterna()
-	elif event.keycode == KEY_E or event.keycode == KEY_SPACE:
+	elif event.keycode == KEY_E:
 		interactuar()
 	elif event.keycode == KEY_1:
 		equipar("pico")
@@ -181,6 +234,8 @@ func interactuar():
 	elif tipo == "flor":
 		flores += 1
 		objeto.hide()
+		if is_instance_valid(notificaciones):
+			notificaciones.mostrar("OBJETO OBTENIDO", "+1 FLOR", load("res://nivel_1/assets/objetos/flor.png") as Texture2D)
 		mensaje("Regresa con Doña Rosa para continuar." if flores == 3 else "Flores recogidas: %d/3." % flores)
 		presentacion.sonar_accion("flores")
 		actualizar_interfaz()
@@ -196,8 +251,22 @@ func interactuar():
 		colocar_piedra()
 	elif tipo == "florista":
 		hablar_rosa()
+	elif tipo == "cofre_cuerda":
+		objeto.remove_from_group("interactuable")
+		Pueblo.abrir_cofre(objeto)
+		objeto.get_node("Rotulo").hide()
+		$Mapa/Cuerdas.show()
+		presentacion.sonar_evento("cofre")
+		if is_instance_valid(notificaciones):
+			notificaciones.mostrar("COFRE ABIERTO", "RECOGE EL ROLLO DE CUERDA", load("res://nivel_1/assets/objetos/cofre_abierto.png") as Texture2D)
+		mensaje("¡Encontraste 2 cuerdas! Recoge el rollo y llévalo al taller.")
 	elif tipo == "cofre":
 		abrir_cofre(objeto)
+	elif tipo == "vecino":
+		if objeto.name == "DonPedro":
+			mostrar_aviso("DON PEDRO", "Trae madera, piedra y cuerda al taller. Pulsa E en la mesa para elegir una receta.|DON PEDRO: Pulsa ESPACIO cuando la aguja esté en verde. Si fallas, los materiales regresan a su lugar.", "Continuar", "dialogo")
+		else:
+			mostrar_aviso("JULIAN", "Cuidaré la zona de la iglesia. Si aparecen criaturas hostiles, defenderé este sector, pero no puedo abandonar mi puesto. ¡Ánimo, Cantuña!", "Continuar", "dialogo")
 
 func recoger(objeto: Node2D, material: String):
 	if not cuerdas_entregadas:
@@ -215,9 +284,13 @@ func recoger(objeto: Node2D, material: String):
 	lotes_en_mochila.append(objeto)
 	objeto.hide()
 	jugador.cargando = true
+	if is_instance_valid(notificaciones):
+		var cantidad_objeto = int(objeto.get_meta("cantidad", 1))
+		var icono_objeto = presentacion.iconos.get(material, null) as Texture2D
+		notificaciones.mostrar("RECURSO GUARDADO", "+%d %s" % [cantidad_objeto, material.to_upper()], icono_objeto)
 	if mochila_obtenida:
 		jugador.get_node("Carga").texture = presentacion.iconos["mochila"]
-		mensaje("Material guardado en la mochila (%d/3)." % lotes_en_mochila.size())
+		mensaje("Material guardado (%d/3). Sigue recogiendo hasta llenarla." % lotes_en_mochila.size())
 	else:
 		jugador.get_node("Carga").texture = presentacion.iconos[material]
 		mensaje("Lleva %s a la mesa de fabricación." % material)
@@ -230,6 +303,8 @@ func cargar(textura: Texture2D):
 	jugador.cargando = true
 	jugador.get_node("Carga").texture = textura
 	jugador.get_node("Carga").show()
+	if is_instance_valid(notificaciones):
+		notificaciones.mostrar("OBJETO OBTENIDO", "BLOQUE DE PIEDRA", textura)
 
 func soltar_carga():
 	jugador.cargando = false
@@ -243,7 +318,7 @@ func abrir_cofre(objeto: Node2D):
 
 	objeto.set_meta("abierto", true)
 	objeto.remove_from_group("interactuable")
-	objeto.get_node("Sprite2D").texture = presentacion.iconos["cofre_abierto"]
+	Pueblo.abrir_cofre(objeto)
 	presentacion.sonar_evento("cofre")
 
 	var recompensa = objeto.get_meta("recompensa", "comida")
@@ -253,25 +328,63 @@ func abrir_cofre(objeto: Node2D):
 		if not lotes_en_mochila.is_empty():
 			jugador.get_node("Carga").texture = presentacion.iconos["mochila"]
 		mensaje("¡Encontraste una mochila! Ahora puedes llevar hasta 3 materiales por viaje.")
+		if is_instance_valid(notificaciones):
+			notificaciones.mostrar("OBJETO OBTENIDO", "MOCHILA", presentacion.iconos.get("mochila", null) as Texture2D)
 		tutorial("mochila", "MOCHILA ENCONTRADA", "La bolsa permite guardar hasta tres materiales. Recoge madera, piedra o cuerda y llévalos juntos a la mesa de fabricación.")
 	else:
-		comida += 2
-		mensaje("¡Cofre abierto! Encontraste 2 alimentos.")
+		var panes = Progreso.panes_cofre(str(objeto.name))
+		comida += panes
+		mensaje("¡Cofre abierto! Obtuviste %d de pan." % panes)
+		if is_instance_valid(notificaciones):
+			notificaciones.mostrar("OBJETO OBTENIDO", "+%d PAN" % panes, load("res://nivel_2/assets/objetos/pan_pixel.png") as Texture2D)
 	actualizar_interfaz()
 
 func preparar_cuerdas():
 	var lote = Node2D.new()
 	lote.name = "Cuerdas"
-	lote.position = $Mapa/Rosa.position + Vector2(35, -12)
+	lote.position = $Mapa/Rosa.position + Vector2(140, 48)
 	lote.set_meta("tipo", "cuerda")
 	lote.set_meta("cantidad", 2)
 	lote.add_to_group("interactuable")
 	var sprite = Sprite2D.new()
 	sprite.texture = presentacion.iconos["cuerda"]
 	sprite.position.y = -12
+	sprite.scale = Vector2(2, 2)
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	lote.add_child(sprite)
+	rotular_cuerda(lote, "CUERDA x2")
 	$Mapa.add_child(lote)
 	lote.hide()
+	# El cofre aparece al completar el encargo de Rosa. El rollo es un lote
+	# independiente para que la forja pueda devolverlo a su origen si se falla.
+	var cofre = Node2D.new()
+	cofre.name = "CofreCuerda"
+	cofre.position = $Mapa/Rosa.position + Vector2(84, 48)
+	cofre.set_meta("tipo", "cofre_cuerda")
+	cofre.add_to_group("interactuable")
+	var dibujo = Sprite2D.new()
+	dibujo.name = "Sprite2D"
+	dibujo.texture = preload("res://nivel_1/assets/objetos/cofre_mejorado.png")
+	dibujo.scale = Vector2(2, 2)
+	dibujo.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	cofre.add_child(dibujo)
+	rotular_cuerda(cofre, "COFRE DE CUERDA")
+	$Mapa.add_child(cofre)
+	cofre.hide()
+
+func rotular_cuerda(nodo: Node2D, texto: String):
+	var rotulo = Label.new()
+	rotulo.name = "Rotulo"
+	rotulo.text = texto
+	rotulo.position = Vector2(-75, 22)
+	rotulo.size = Vector2(150, 20)
+	rotulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rotulo.add_theme_font_size_override("font_size", 12)
+	rotulo.add_theme_color_override("font_color", Color("#fff0ce"))
+	rotulo.add_theme_color_override("font_outline_color", Color("#283022"))
+	rotulo.add_theme_constant_override("outline_size", 4)
+	rotulo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	nodo.add_child(rotulo)
 
 func objetivo_pendiente() -> String:
 	if not encargo_flores:
@@ -300,7 +413,8 @@ func interactuar_mesa():
 		mensaje("Materiales entregados: %d lotes." % total_lotes)
 		comprobar_materiales()
 		if misiones.recolectar and not tutoriales_vistos.has("forja"):
-			tutorial("forja", "FABRICACIÓN", "Pulsa E en la mesa para elegir una herramienta. Usa Espacio cuando la aguja esté en verde. Si fallas, los materiales regresan a sus lugares y tu misión no se reinicia.")
+			tutoriales_vistos["forja"] = true
+			mostrar_aviso("DON PEDRO", "Pulsa E en la mesa para elegir una herramienta. Usa ESPACIO cuando la aguja esté en verde.|DON PEDRO: Si fallas, los materiales regresan a su lugar. No perderás lo que ya has fabricado.", "Continuar", "dialogo")
 	elif misiones.recolectar:
 		abrir_panel()
 	elif not cuerdas_entregadas:
@@ -315,16 +429,18 @@ func hablar_rosa():
 		encargo_flores = true
 		for i in range(1, 4):
 			$Mapa.get_node("Flor" + str(i)).show()
-		mostrar_aviso("DOÑA ROSA", "Se me cayeron tres flores cerca del atrio. Si me ayudas a encontrarlas, te daré las cuerdas para tus herramientas. Aquí puedes descansar siempre que quieras.", "Buscar flores", "dialogo")
+		mostrar_aviso("DOÑA ROSA", "Se me cayeron tres flores cerca del atrio de San Francisco. Si me ayudas a encontrarlas, te daré las cuerdas para tus herramientas.|CANTUÑA: Las buscaré, Doña Rosa. Gracias por ayudarme.|DOÑA ROSA: Aquí puedes descansar siempre que quieras.", "Buscar flores", "dialogo")
 	elif flores == 3 and not cuerdas_entregadas:
 		cuerdas_entregadas = true
-		$Mapa/Cuerdas.show()
+		$Mapa/CofreCuerda.show()
 		comida += 2
-		mostrar_aviso("DOÑA ROSA", "¡Gracias, Cantuña! Recoge el rollo de cuerda junto a mí y llévalo a la mesa de fabricación. Lleva también la madera y la piedra que encuentres. Pulsa 4 para comer.", "Gracias", "dialogo")
+		if is_instance_valid(notificaciones):
+			notificaciones.mostrar("OBJETO OBTENIDO", "+2 PAN", load("res://nivel_2/assets/objetos/pan_pixel.png") as Texture2D)
+		mostrar_aviso("DOÑA ROSA", "¡Gracias, Cantuña! Abre el cofre a mi derecha con E. Dentro guardé las dos cuerdas. Recógelas y llévalas al taller.|CANTUÑA: Llevaré también madera y piedra a la mesa.|DOÑA ROSA: Te regalo 2 panes. Pulsa 4 para comer cuando necesites energía.", "Gracias", "dialogo")
 	elif not cuerdas_entregadas:
 		mostrar_aviso("DOÑA ROSA", "Encontraste %d de mis tres flores. Busca al oeste, al sur y cerca de la iglesia. He recuperado tu energía." % flores, "Continuar", "dialogo")
 	else:
-		mostrar_aviso("DOÑA ROSA", "Puedes descansar aquí cuando lo necesites. Tu energía está al máximo.", "Continuar", "dialogo")
+		mensaje("Doña Rosa: Descansa cuanto necesites. Energía al 100%.")
 	if necesita_descansar:
 		presentacion.sonar("descansar")
 	comprobar_materiales()
@@ -346,7 +462,7 @@ func comprobar_materiales():
 
 func comer():
 	if comida <= 0:
-		mensaje("No tienes alimento. Busca un cofre o descansa con Rosa.")
+		mensaje("No tienes pan. Busca un cofre o descansa con Rosa.")
 	elif energia == 100:
 		mensaje("Ya tienes toda tu energía.")
 	else:
@@ -361,7 +477,7 @@ func equipar(nombre):
 		if herramienta != nombre:
 			presentacion.sonar_evento("desenvainar" if nombre == "espada" else "equipar_" + nombre)
 		herramienta = nombre
-		mensaje("EQUIPASTE: " + nombre.to_upper())
+		mensaje("%s · %s · %d%%" % [nombre.to_upper(), Progreso.calidad_texto(inventario.calidades[nombre]), inventario.calidades[nombre]])
 	else:
 		mensaje("Todavía no fabricaste esa herramienta.")
 	actualizar_interfaz()
@@ -393,8 +509,8 @@ func fabricar(nombre):
 	herramienta_en_forja = nombre
 	golpes_forja = 0
 	turnos_forja = 0
-	meta_forja = {"pico": 3, "hacha": 4, "espada": 5}[nombre]
-	margen_forja = 0.14 - (meta_forja - 3) * 0.036
+	meta_forja = {"pico": 3, "hacha": 3, "espada": 4}[nombre]
+	margen_forja = (0.14 - (meta_forja - 3) * 0.036) * Progreso.factor_zona_forja()
 	aguja = 0.0
 	direccion_aguja = 1.0
 	panel.hide()
@@ -452,6 +568,8 @@ func resolver_forja():
 		inventario.registrar_herramienta(nombre, calidad)
 		herramienta = nombre
 		mensaje("Fabricaste %s de calidad %d %%." % [nombre, calidad])
+		if is_instance_valid(notificaciones):
+			notificaciones.mostrar("HERRAMIENTA FABRICADA", nombre.to_upper(), load("res://nivel_1/assets/objetos/" + nombre + ".png") as Texture2D)
 		if inventario.herramientas.size() == 3:
 			misiones.fabricar = true
 			experiencia += 30
@@ -462,7 +580,7 @@ func resolver_forja():
 	actualizar_interfaz()
 	if misiones.fabricar:
 		panel.hide()
-		tutorial("herramientas", "¡AHORA PRACTICA CON LA ESPADA!", "Ya fabricaste tus tres herramientas. Antes de cortar troncos o picar piedras, equipa la ESPADA con la tecla 3. Acércate al muñeco de entrenamiento junto al taller y pulsa E tres veces. Verás tu avance 0/3 en el panel de misiones. Cuando domines la espada, usa el HACHA con 2 para despejar los troncos y el PICO con 1 para extraer las piedras.")
+		tutorial("herramientas", "PRACTICA CON LA ESPADA", "¡Ya fabricaste tus tres herramientas!\n\n1. Equipa la ESPADA con 3.\n2. Acércate al muñeco junto al taller.\n3. Pulsa E tres veces.|¡Ahora a construir!\n\nHACHA [2]: despeja los troncos.\nPICO [1]: extrae la piedra.\nLleva el bloque al atrio y pulsa E.")
 
 
 func volver_taller():
@@ -505,16 +623,17 @@ func picar_roca(objeto):
 		return
 	if tiempo_golpe > 0 or misiones.construir:
 		return
-	if energia < 7:
+	if energia < Progreso.costo_energia(5):
 		avisar_agotamiento()
 		return
 	# Cada roca recuerda sus propios golpes. Las dos últimas son más pequeñas.
 	tiempo_golpe = 0.45
-	energia -= 7
-	var meta = golpes_necesarios(objeto.get_meta("meta_golpes", 6), "pico")
+	energia -= Progreso.costo_energia(5)
+	var meta = golpes_necesarios(objeto.get_meta("meta_golpes", 4), "pico")
 	var golpes_roca = objeto.get_meta("golpes", 0) + 1
 	objeto.set_meta("golpes", golpes_roca)
 	presentacion.sonar_accion("piedra")
+	jugador.mostrar_impacto(objeto.global_position, "pico")
 	objeto.get_node("Resistencia").value = 100 - golpes_roca * 100.0 / meta
 	objeto.get_node("Sprite2D").modulate = Color(0.8, 0.8, 0.8)
 	mensaje("Picando roca: %d/%d golpes" % [golpes_roca, meta])
@@ -538,13 +657,14 @@ func cortar_tronco(objeto):
 		return
 	if tiempo_golpe > 0:
 		return
-	if energia < 5:
+	if energia < Progreso.costo_energia(5):
 		avisar_agotamiento()
 		return
 
 	tiempo_golpe = 0.45
-	energia -= 5
+	energia -= Progreso.costo_energia(5)
 	presentacion.sonar_accion("madera")
+	jugador.mostrar_impacto(objeto.global_position, "hacha")
 
 	var golpes_actuales = int(objeto.get_meta("golpes", 0)) + 1
 	var meta = int(objeto.get_meta("meta_golpes", golpes_tronco_meta))
@@ -574,19 +694,24 @@ func entrenar(objeto):
 		return
 	if tiempo_golpe > 0 or golpes_espada >= golpes_espada_meta:
 		return
-	if energia < 3:
+	if energia < Progreso.costo_energia(4):
 		avisar_agotamiento()
 		return
 	tiempo_golpe = 0.45
-	energia -= 3
+	energia -= Progreso.costo_energia(4)
 	presentacion.sonar_evento("espada")
+	jugador.mostrar_corte(objeto.global_position)
+	CombateVisual.impacto($Mapa,objeto.position,"-1",Color("#ffe0a5"),objeto)
+	CombateVisual.hitstop($Mapa,0.045)
 	golpes_espada += 1
 	objeto.get_node("Resistencia").value = 100 - golpes_espada * 100.0 / golpes_espada_meta
 	mensaje("Entrenamiento: %d/%d golpes" % [golpes_espada, golpes_espada_meta])
 	if golpes_espada >= golpes_espada_meta:
 		presentacion.sonar_evento("mision")
-		mensaje("¡ESPADA DOMINADA! Ya puedes usar el HACHA y el PICO. Ganaste 1 alimento.")
+		mensaje("¡ESPADA DOMINADA! Ya puedes usar el HACHA y el PICO. Ganaste 1 pan.")
 		comida += 1
+		if is_instance_valid(notificaciones):
+			notificaciones.mostrar("OBJETO OBTENIDO", "+1 PAN", load("res://nivel_2/assets/objetos/pan_pixel.png") as Texture2D)
 	actualizar_interfaz()
 
 func golpes_necesarios(golpes_base: int, nombre: String) -> int:
@@ -594,7 +719,7 @@ func golpes_necesarios(golpes_base: int, nombre: String) -> int:
 
 func avisar_agotamiento():
 	mensaje("No tienes suficiente estamina.")
-	tutorial("estamina", "RECUPERA ENERGÍA", "Descansa con Doña Rosa para recuperar toda la energía. Si tienes alimento, puedes usar 4 para recuperar hasta 40 puntos.")
+	tutorial("estamina", "RECUPERA ENERGÍA", "Descansa con Doña Rosa para recuperar toda la energía. Si tienes pan, puedes usar 4 para recuperar hasta 40 puntos.")
 
 func colocar_piedra():
 	if not lotes_en_mochila.is_empty():
@@ -612,25 +737,23 @@ func colocar_piedra():
 	modal = true
 	jugador.bloqueado = true
 	colocacion.get_node("Titulo").text = "PIEDRA %d DE 3" % (piedras_colocadas + 1)
-	colocacion.get_node("Detalle").text = "Coloca la piedra en el hueco. Aumentará un 10% la obra."
+	colocacion.get_node("Detalle").text = "Elige cualquier espacio libre. Aumentará un 10% la obra."
 	var nombres = ["Izquierda", "Centro", "Derecha"]
 	for i in range(3):
 		var opcion = colocacion.get_node(nombres[i])
-		if i == hueco_actual():
-			opcion.text = "HUECO"
+		if not huecos_ocupados[i]:
+			opcion.text = nombres[i].to_upper() + "\nLIBRE"
 			opcion.icon = null
 		else:
-			opcion.text = nombres[i].to_upper()
+			opcion.text = "OCUPADO"
 			opcion.icon = preload("res://nivel_1/assets/objetos/bloque.png")
 	colocacion.show()
 
-func hueco_actual():
-	# El hueco cambia para cada piedra: centro, izquierda y derecha.
-	return [1, 0, 2][mini(piedras_colocadas, 2)]
-
 func elegir_hueco(indice):
-	if indice == hueco_actual():
-		confirmar_piedra()
+	if not colocacion.visible or indice < 0 or indice >= huecos_ocupados.size():
+		return
+	if not huecos_ocupados[indice]:
+		confirmar_piedra(indice)
 	else:
 		colocacion.get_node("Detalle").text = "Esa posición está ocupada. Prueba otro espacio."
 
@@ -639,7 +762,7 @@ func cerrar_colocacion():
 	modal = false
 	jugador.bloqueado = false
 
-func confirmar_piedra():
+func confirmar_piedra(indice: int):
 	if not jugador.cargando or piedras_colocadas >= 3:
 		return
 	colocacion.hide()
@@ -648,9 +771,8 @@ func confirmar_piedra():
 	piedras_colocadas += 1
 	# Cada piedra equivale a diez puntos del atrio completo (no del nivel).
 	construccion = piedras_colocadas * 10
-	var nombre_bloque = "BloqueColocado"
-	if piedras_colocadas > 1:
-		nombre_bloque += str(piedras_colocadas)
+	huecos_ocupados[indice] = true
+	var nombre_bloque = ["BloqueColocado2", "BloqueColocado", "BloqueColocado3"][indice]
 	$Mapa.get_node(nombre_bloque).show()
 	Progreso.piedras_colocadas = piedras_colocadas
 	Progreso.construccion = construccion
@@ -661,6 +783,7 @@ func confirmar_piedra():
 		actualizar_interfaz()
 		return
 	misiones.construir = true
+	Progreso.nivel1_completado = true
 	experiencia += 40
 	presentacion.sonar_evento("mision")
 	terminado = true
@@ -676,29 +799,67 @@ func confirmar_piedra():
 	Progreso.experiencia = experiencia
 	Progreso.comida = comida
 	actualizar_interfaz()
-	mostrar_aviso("¡NIVEL 1 COMPLETADO!", "El atrio ya está al 30%. Doña Rosa se acerca: ‘Has trabajado bien, muchacho. Si alguien te ofrece ayuda entre las sombras, ten cuidado con lo que prometes’. La noche apenas comienza...", "Ir al nivel 2", "final")
+	mostrar_aviso("¡NIVEL 1 COMPLETADO!", "El atrio ya está al 30%.|DOÑA ROSA: Has trabajado bien, muchacho. Si alguien te ofrece ayuda entre las sombras, ten cuidado con lo que prometes.|CANTUÑA: La noche apenas comienza. Todavía queda trabajo.", "Ir al nivel 2", "final")
 
 func mostrar_aviso(titulo, texto, boton, modo):
 	modo_aviso = modo
 	modal = true
 	jugador.bloqueado = true
 	aviso.get_node("Titulo").text = titulo
-	aviso.get_node("Texto").text = texto
+	paginas_aviso.clear()
+	for pagina in str(texto).split("|"):
+		paginas_aviso.append(pagina)
+	configurar_pagina_aviso(paginas_aviso.pop_front())
 	letras = 0.0
 	aviso.get_node("Texto").visible_characters = 0
 	boton_aviso = boton
 	aviso.get_node("Continuar").text = "ESPACIO · mostrar texto"
-	aviso.get_node("Retrato").visible = titulo == "DOÑA ROSA"
-	aviso.get_node("Texto").offset_left = 128 if titulo == "DOÑA ROSA" else 28
 	aviso.get_node("Skip").hide()
 	aviso.show()
 
+func configurar_pagina_aviso(pagina: String):
+	var titulo = str(aviso.get_node("Titulo").text)
+	if pagina.begins_with("CANTUÑA: "):
+		titulo = "CANTUÑA"
+		pagina = pagina.trim_prefix("CANTUÑA: ")
+	elif pagina.begins_with("DON PEDRO: "):
+		titulo = "DON PEDRO"
+		pagina = pagina.trim_prefix("DON PEDRO: ")
+	elif pagina.begins_with("DOÑA ROSA: "):
+		titulo = "DOÑA ROSA"
+		pagina = pagina.trim_prefix("DOÑA ROSA: ")
+	aviso.get_node("Titulo").text = titulo
+	aviso.get_node("Texto").text = pagina
+	actor_aviso = null
+	if titulo == "DOÑA ROSA":
+		actor_aviso = $Mapa/Rosa
+	elif titulo == "CANTUÑA":
+		actor_aviso = jugador
+	elif titulo == "DON PEDRO":
+		actor_aviso = $Mapa/DonPedro
+	elif titulo == "JULIAN":
+		actor_aviso = $Mapa/Bodyguard
+	aviso.position = Vector2(142,372) if is_instance_valid(actor_aviso) else Vector2(142,118)
+	aviso.size = Vector2(580,264 if is_instance_valid(actor_aviso) else 390)
+	aviso.get_node("Retrato").visible = titulo == "DOÑA ROSA"
+	aviso.get_node("Texto").offset_left = 128 if titulo == "DOÑA ROSA" else 28
+	aviso.get_node("Texto").offset_bottom = 190 if is_instance_valid(actor_aviso) else 298
+	var seguir = aviso.get_node("Continuar")
+	seguir.position.y = 202 if is_instance_valid(actor_aviso) else 326
+
 func cerrar_aviso():
+	jugador.sonar_confirmacion()
 	var texto = aviso.get_node("Texto")
 	if letras < texto.text.length():
 		letras = texto.text.length()
 		texto.visible_characters = -1
-		aviso.get_node("Continuar").text = "ESPACIO · " + boton_aviso.to_lower()
+		aviso.get_node("Continuar").text = "ESPACIO · siguiente" if not paginas_aviso.is_empty() else "ESPACIO · " + boton_aviso.to_lower()
+		return
+	if not paginas_aviso.is_empty():
+		configurar_pagina_aviso(paginas_aviso.pop_front())
+		letras = 0.0
+		texto.visible_characters = 0
+		aviso.get_node("Continuar").text = "ESPACIO · mostrar texto"
 		return
 	saltar_aviso()
 
@@ -711,6 +872,7 @@ func saltar_aviso():
 		jugador.bloqueado = false
 		jugador.velocity = Vector2.ZERO
 		get_tree().paused = false
+		Progreso.cofres_abiertos.clear()
 		get_tree().call_deferred("change_scene_to_file", "res://nivel_2/escenas/nivel_2.tscn")
 		return
 	aviso.hide()
@@ -729,12 +891,15 @@ func texto_materiales():
 	return "Madera: %d   Piedra: %d   Cuerda: %d" % [inventario.materiales["madera"], inventario.materiales["piedra"], inventario.materiales["cuerda"]]
 
 func actualizar_interfaz():
+	jugador.mostrar_equipo(herramienta)
 	ui.get_node("Vida").value = vida
 	ui.get_node("Energia").value = energia
 	ui.get_node("Construccion").value = construccion
 	$Mapa/Atrio/Construccion.value = construccion
+	$Mapa/Atrio/ProgresoTexto.text = "OBRA: %d%%" % construccion
 	ui.get_node("ExperienciaBarra").value = experiencia
-	ui.get_node("Experiencia").text = "Experiencia: %d / 100" % experiencia
+	ui.get_node("Experiencia").text = "Exp. 1/3: %d/100" % experiencia
+	alerta_vida.actualizar_estrellas(float(experiencia))
 	presentacion.actualizar_inventario(
 		inventario,
 		comida,
@@ -751,6 +916,8 @@ func actualizar_interfaz():
 			if encargo_flores:
 				texto += "   Flores %d/3\n" % flores
 		else:
+			if not $Mapa/CofreCuerda.get_meta("abierto", false):
+				texto += "   Abre el cofre de Rosa\n"
 			texto += "   Madera %d/6 · Piedra %d/6\n   Cuerda %d/2\n" % [inventario.materiales["madera"], inventario.materiales["piedra"], inventario.materiales["cuerda"]]
 	elif not misiones.fabricar:
 		texto += "2. Fabricar herramientas (%d/3)\n" % inventario.herramientas.size()
@@ -762,9 +929,128 @@ func actualizar_interfaz():
 		texto += "   " + misiones.texto_mision("PICO: piedras %d/3" % piedras_extraidas, piedras_extraidas >= 3) + "\n"
 		texto += "   " + misiones.texto_mision("ATRIO: colocar %d/3" % piedras_colocadas, misiones.construir) + "\n"
 	if not lotes_en_mochila.is_empty():
-		texto += "   Materiales en mochila %d/3: lleva a la mesa.\n" % lotes_en_mochila.size()
+		texto += "   Mochila: %d/3. Sigue la guía.\n" % lotes_en_mochila.size()
 	elif carga_es_bloque:
 		texto += "   Lleva el bloque al atrio.\n"
 	ui.get_node("Misiones").text = texto
 
 
+
+
+func destino_mision() -> Node2D:
+	if modal or terminado:
+		return null
+	if not encargo_flores or (flores >= 3 and not cuerdas_entregadas):
+		return $Mapa/Rosa
+	var candidatos: Array = []
+	if flores < 3:
+		for n in $Mapa.get_children():
+			if n.get_meta("tipo","") == "flor":
+				candidatos.append(n)
+		return Orientacion.cercano(jugador,candidatos)
+	if carga_es_bloque:
+		return $Mapa/Atrio
+	if not lotes_en_mochila.is_empty() and (not mochila_obtenida or lotes_en_mochila.size() >= 3):
+		return $Mapa/Mesa
+	if not misiones.fabricar:
+		# La mochila ahorra viajes; la guía no obliga a regresar con un solo lote.
+		if not mochila_obtenida and $Mapa/Cofre1.visible and not $Mapa/Cofre1.get_meta("abierto",false):
+			return $Mapa/Cofre1
+		if $Mapa/CofreCuerda.visible and not $Mapa/CofreCuerda.get_meta("abierto",false):
+			return $Mapa/CofreCuerda
+		if $Mapa/Cuerdas.visible and inventario.materiales["cuerda"] < 2:
+			return $Mapa/Cuerdas
+		var necesarios = {"madera":0,"piedra":0,"cuerda":0}
+		for receta in inventario.recetas:
+			if receta not in inventario.herramientas:
+				for tipo in necesarios:
+					necesarios[tipo] += int(inventario.recetas[receta][tipo])
+		var en_camino = {"madera":0,"piedra":0,"cuerda":0}
+		for lote in lotes_en_mochila:
+			var tipo_lote = str(lote.get_meta("tipo",""))
+			if en_camino.has(tipo_lote):
+				en_camino[tipo_lote] += int(lote.get_meta("cantidad",1))
+		for n in $Mapa.get_children():
+			var tipo = str(n.get_meta("tipo",""))
+			if tipo == "cofre_cuerda" and inventario.materiales["cuerda"] < necesarios["cuerda"] and not n.get_meta("abierto",false):
+				candidatos.append(n)
+			elif necesarios.has(tipo) and inventario.materiales[tipo] + en_camino[tipo] < necesarios[tipo]:
+				candidatos.append(n)
+		var recurso = Orientacion.cercano(jugador,candidatos)
+		return recurso if recurso != null else $Mapa/Mesa
+	if golpes_espada < golpes_espada_meta:
+		return $Mapa/Muneco
+	for n in $Mapa.get_children():
+		if n.get_meta("tipo","") == ("tronco" if troncos_cortados < troncos_necesarios else "roca"):
+			candidatos.append(n)
+	return Orientacion.cercano(jugador,candidatos)
+
+
+func mostrar_pista_contextual() -> void:
+	if modal or terminado:
+		return
+	if not encargo_flores:
+		mensaje("GUÍA: habla con Doña Rosa, al suroeste del pueblo. La flecha dorada te señala el camino.")
+	elif flores < 3:
+		mensaje("GUÍA: recoge las flores cercanas (%d/3). Sigue la flecha dorada hacia la más próxima." % flores)
+	elif not cuerdas_entregadas:
+		mensaje("GUÍA: regresa con Doña Rosa para entregarle las tres flores y recibir la cuerda.")
+	elif not misiones.recolectar:
+		if not mochila_obtenida and $Mapa/Cofre1.visible and not $Mapa/Cofre1.get_meta("abierto", false):
+			mensaje("GUÍA: abre el cofre del pueblo para conseguir la mochila y transportar hasta tres lotes.")
+		elif $Mapa/CofreCuerda.visible and not $Mapa/CofreCuerda.get_meta("abierto", false):
+			mensaje("GUÍA: abre el cofre junto a Doña Rosa; después recoge el rollo de cuerda que aparecerá.")
+		elif not $Mapa/Cuerdas.get_meta("recogida", false) and $Mapa/Cuerdas.visible and inventario.materiales["cuerda"] < 2:
+			mensaje("GUÍA: recoge el rollo de cuerda y llévalo a la mesa de fabricación.")
+		elif not lotes_en_mochila.is_empty() and (not mochila_obtenida or lotes_en_mochila.size() >= 3):
+			mensaje("GUÍA: lleva los materiales que cargas a la mesa de fabricación y entrégalos con E.")
+		else:
+			var en_camino = {"madera":0,"piedra":0,"cuerda":0}
+			for lote in lotes_en_mochila:
+				var tipo_lote = str(lote.get_meta("tipo", ""))
+				if en_camino.has(tipo_lote):
+					en_camino[tipo_lote] += int(lote.get_meta("cantidad", 1))
+			var faltantes: Array[String] = []
+			var madera_total = int(inventario.materiales["madera"]) + int(en_camino["madera"])
+			var piedra_total = int(inventario.materiales["piedra"]) + int(en_camino["piedra"])
+			var cuerda_total = int(inventario.materiales["cuerda"]) + int(en_camino["cuerda"])
+			if madera_total < 6:
+				faltantes.append("madera %d/6" % madera_total)
+			if piedra_total < 6:
+				faltantes.append("piedra %d/6" % piedra_total)
+			if cuerda_total < 2:
+				faltantes.append("cuerda %d/2" % cuerda_total)
+			if faltantes.is_empty():
+				mensaje("GUÍA: ya reuniste los materiales necesarios. Regresa a la mesa y entrégalos con E.")
+			else:
+				var texto_faltantes = ""
+				for item in faltantes:
+					if not texto_faltantes.is_empty():
+						texto_faltantes += ", "
+					texto_faltantes += item
+				mensaje("GUÍA: aún necesitas " + texto_faltantes + ". La flecha dorada apunta al recurso pendiente más cercano.")
+	elif not misiones.fabricar:
+		mensaje("GUÍA: vuelve a la mesa y fabrica el PICO, el HACHA y la ESPADA. Elige cada herramienta desde el menú.")
+	elif golpes_espada < golpes_espada_meta:
+		mensaje("GUÍA: equipa la ESPADA [3] y practica con el muñeco usando E hasta completar %d/3 golpes." % golpes_espada)
+	elif troncos_cortados < troncos_necesarios:
+		mensaje("GUÍA: equipa el HACHA [2] y despeja los troncos (%d/%d)." % [troncos_cortados, troncos_necesarios])
+	elif carga_es_bloque:
+		mensaje("GUÍA: lleva el bloque que cargas hasta el atrio y pulsa E para colocarlo.")
+	elif piedras_extraidas < 3:
+		mensaje("GUÍA: equipa el PICO [1], extrae una piedra en la cantera y llévala al atrio.")
+	elif piedras_colocadas < 3:
+		mensaje("GUÍA: coloca las piedras restantes en los espacios libres del atrio.")
+
+
+# SHIFT: un impulso corto, sin repetir por mantener la tecla.
+func usar_dash() -> void:
+	if terminado or modal or jugador.dash_recarga > 0.0 or jugador.bloqueado:
+		return
+	var costo = Progreso.costo_energia(3.0)
+	if energia < costo:
+		mensaje("No tienes energía para el dash. Come pan con 4 o descansa.")
+		return
+	if jugador.iniciar_dash():
+		energia -= costo
+		actualizar_interfaz()

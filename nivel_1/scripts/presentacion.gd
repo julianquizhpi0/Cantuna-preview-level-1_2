@@ -142,6 +142,7 @@ func preparar_inventario(interfaz: Control):
 	}
 	for nombre in nombres:
 		iconos[nombre] = null if nombres[nombre] == "" else load(RUTA_OBJETOS + nombres[nombre] + ".png")
+	iconos["comida"] = preload("res://nivel_2/assets/objetos/pan_pixel.png")
 	iconos["cofre_abierto"] = load(RUTA_OBJETOS + "cofre_abierto.png")
 
 	var rejilla = GridContainer.new()
@@ -199,7 +200,8 @@ func actualizar_inventario(inventario, comida: int, equipada: String, carga: Tex
 		if nombre == "carga" and carga != null:
 			detalle = "En manos"
 		if nombre == "comida":
-			detalle = "%d alimentos · tecla 4" % comida
+			titulo = "PAN"
+			detalle = "%d panes · tecla 4" % comida
 		if nombre == "mochila":
 			detalle = "Capacidad 3 · %d/3" % materiales_en_mochila if mochila_obtenida else "No encontrada"
 		if nombre in ["pico", "hacha", "espada"] and not presente:
@@ -217,7 +219,15 @@ func actualizar_inventario(inventario, comida: int, equipada: String, carga: Tex
 
 		ranura.panel.tooltip_text = "%s · %s" % [titulo, detalle]
 		var borde = Color("#e7bb73") if nombre == equipada else Color("#6c5132")
-		ranura.panel.add_theme_stylebox_override("panel", marco(Color("#33291e"), borde))
+		if inventario.calidades.has(nombre):
+			borde = Progreso.calidad_color(int(inventario.calidades[nombre]))
+			ranura.texto.add_theme_color_override("font_color", borde)
+			if nombre == equipada:
+				ranura.texto.add_theme_color_override("font_color", Color("#fff3ce"))
+		var caja = marco(Color("#4a3925") if nombre == equipada else Color("#33291e"), borde)
+		if nombre == equipada:
+			caja.set_border_width_all(3)
+		ranura.panel.add_theme_stylebox_override("panel", caja)
 
 func actualizar_cielo(delta: float, herramientas_listas: bool) -> bool:
 	# Las cuatro horas del nivel 1 avanzan de 18:00 a 22:00 en unos cinco minutos.
@@ -288,15 +298,20 @@ func actualizar_vision(delta: float):
 	var destino = 1.0 if linterna.enabled else 1.0 + 0.09 * smoothstep(0.45, 0.9, fase)
 	var zoom_actual = move_toward(camara.zoom.x, destino, delta * 0.25)
 	camara.zoom = Vector2.ONE * zoom_actual
-	camara.position.x = 144.0 / zoom_actual
+	camara.position = camara.position.lerp(Vector2(144.0 / zoom_actual,0.0),minf(1.0,delta*6.0))
 
 func indicar(objeto):
 	indicador.visible = objeto != null
 	if objeto != null:
 		var punto: Vector2 = objeto.get_global_transform_with_canvas().origin
 		var es_muneco = objeto.get_meta("tipo", "") == "muneco"
+		var tipo = str(objeto.get_meta("tipo", ""))
 		indicador.text = "[E] PRACTICAR" if es_muneco else "[E]"
-		indicador.size = Vector2(124, 24) if es_muneco else Vector2(34, 24)
+		if tipo == "cofre_cuerda":
+			indicador.text = "[E] ABRIR COFRE"
+		elif tipo == "cuerda":
+			indicador.text = "[E] RECOGER CUERDA"
+		indicador.size = Vector2(170, 24) if tipo in ["cofre_cuerda", "cuerda"] else (Vector2(124, 24) if es_muneco else Vector2(34, 24))
 		var mitad = indicador.size.x / 2.0
 		indicador.position = punto + Vector2(-mitad, -90)
 		indicador.visible = punto.x > 20 and punto.x < 845 and punto.y > 55
@@ -357,7 +372,7 @@ func preparar_audio():
 	registrar_loop("ambiente_dia", pack + "04_ambiente/ambiente_dia_birds_viento_loop.wav")
 	registrar_loop("ambiente_noche", pack + "04_ambiente/ambiente_noche_grillos_loop.wav")
 	registrar_loop("viento", pack + "04_ambiente/viento_suspenso_loop.wav")
-	registrar_loop("musica_dia", pack + "05_musica/recoleccion_melodia_loop.wav")
+	registrar_loop("musica_dia", "res://comun/quito_atardecer.wav")
 	registrar_loop("musica_noche", pack + "05_musica/pacto_medianoche_loop.wav")
 
 func registrar_variantes(nombre: String, rutas: Array):
@@ -371,6 +386,8 @@ func registrar_variantes(nombre: String, rutas: Array):
 		return
 
 	var reproductor = AudioStreamPlayer.new()
+
+	reproductor.bus = "Efectos"
 	reproductor.volume_db = -8.0
 	add_child(reproductor)
 	efectos[nombre] = reproductor
@@ -382,6 +399,7 @@ func registrar_efecto(nombre: String, ruta: String, volumen: float = -8.0):
 		push_warning("No se pudo cargar el sonido: " + ruta)
 		return
 	var reproductor = AudioStreamPlayer.new()
+	reproductor.bus = "Efectos"
 	reproductor.stream = stream
 	reproductor.volume_db = volumen
 	add_child(reproductor)
@@ -398,9 +416,12 @@ func registrar_loop(nombre: String, ruta: String):
 		stream.loop_end = ceili(stream.get_length() * stream.mix_rate)
 
 	var reproductor = AudioStreamPlayer.new()
+
+	reproductor.bus = "Efectos"
 	reproductor.stream = stream
 	reproductor.volume_db = -80.0
 	add_child(reproductor)
+	reproductor.bus = "Musica" if nombre.begins_with("musica_") else "Efectos"
 	ambientes_audio[nombre] = reproductor
 
 func iniciar_audio():

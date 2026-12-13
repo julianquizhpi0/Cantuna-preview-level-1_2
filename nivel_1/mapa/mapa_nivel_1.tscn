@@ -113,12 +113,12 @@ scale = Vector2(2, 2)
 texture = ExtResource("t2")
 
 [node name="Rotulo" type="Label" parent="Atrio"]
-offset_left = -55.0
+offset_left = -72.0
 offset_top = 36.0
-offset_right = 55.0
-offset_bottom = 57.0
-theme_override_colors/font_color = Color(1, 0.96, 0.82, 1)
-theme_override_colors/font_outline_color = Color(0.15, 0.20, 0.15, 1)
+offset_right = 72.0
+offset_bottom = 58.0
+theme_override_colors/font_color = Color(1, 0.94, 0.81, 1)
+theme_override_colors/font_outline_color = Color(0.16, 0.19, 0.14, 1)
 theme_override_constants/outline_size = 5
 theme_override_font_sizes/font_size = 14
 text = "ATRIO"
@@ -333,12 +333,12 @@ position = Vector2(0, 0)
 shape = SubResource("shape_Mesa")
 
 [node name="Rotulo" type="Label" parent="Mesa"]
-offset_left = -55.0
+offset_left = -72.0
 offset_top = 36.0
-offset_right = 55.0
-offset_bottom = 57.0
-theme_override_colors/font_color = Color(1, 0.96, 0.82, 1)
-theme_override_colors/font_outline_color = Color(0.15, 0.20, 0.15, 1)
+offset_right = 72.0
+offset_bottom = 58.0
+theme_override_colors/font_color = Color(1, 0.94, 0.81, 1)
+theme_override_colors/font_outline_color = Color(0.16, 0.19, 0.14, 1)
 theme_override_constants/outline_size = 5
 theme_override_font_sizes/font_size = 14
 text = "TALLER"
@@ -350,7 +350,7 @@ position = Vector2(1080, 675)
 metadata/tipo = "roca"
 metadata/nombre = "Picar roca grande"
 metadata/cantidad = 0
-metadata/meta_golpes = 6
+metadata/meta_golpes = 4
 metadata/requiere_troncos = true
 
 [node name="Sprite2D" type="Sprite2D" parent="RocaGrande"]
@@ -390,7 +390,7 @@ position = Vector2(1250, 730)
 metadata/tipo = "roca"
 metadata/nombre = "Picar roca grande"
 metadata/cantidad = 0
-metadata/meta_golpes = 4
+metadata/meta_golpes = 3
 
 [node name="Sprite2D" type="Sprite2D" parent="RocaGrande2"]
 scale = Vector2(2, 2)
@@ -429,7 +429,7 @@ position = Vector2(940, 765)
 metadata/tipo = "roca"
 metadata/nombre = "Picar roca grande"
 metadata/cantidad = 0
-metadata/meta_golpes = 4
+metadata/meta_golpes = 3
 
 [node name="Sprite2D" type="Sprite2D" parent="RocaGrande3"]
 scale = Vector2(2, 2)
@@ -464,7 +464,7 @@ mouse_filter = 2
 value = 100.0
 
 [node name="Rosa" type="Node2D" parent="." groups=["interactuable"]]
-position = Vector2(280, 835)
+position = Vector2(176, 804)
 metadata/tipo = "florista"
 metadata/nombre = "Hablar con Doña Rosa"
 metadata/cantidad = 0
@@ -474,12 +474,12 @@ scale = Vector2(2, 2)
 texture = ExtResource("t10")
 
 [node name="Rotulo" type="Label" parent="Rosa"]
-offset_left = -55.0
+offset_left = -72.0
 offset_top = 36.0
-offset_right = 55.0
-offset_bottom = 57.0
-theme_override_colors/font_color = Color(1, 0.96, 0.82, 1)
-theme_override_colors/font_outline_color = Color(0.15, 0.20, 0.15, 1)
+offset_right = 72.0
+offset_bottom = 58.0
+theme_override_colors/font_color = Color(1, 0.94, 0.81, 1)
+theme_override_colors/font_outline_color = Color(0.16, 0.19, 0.14, 1)
 theme_override_constants/outline_size = 5
 theme_override_font_sizes/font_size = 14
 text = "DOÑA ROSA"
@@ -528,7 +528,7 @@ position = Vector2(1000, 620)
 metadata/tipo = "tronco"
 metadata/nombre = "Cortar tronco"
 metadata/golpes = 0
-metadata/meta_golpes = 4
+metadata/meta_golpes = 3
 
 [node name="Sprite2D" type="Sprite2D" parent="Tronco"]
 texture = ExtResource("nuevo_tronco")
@@ -567,7 +567,7 @@ mouse_filter = 2
 value = 100.0
 
 [node name="Cofre1" type="Node2D" parent="." groups=["interactuable"]]
-position = Vector2(350, 430)
+position = Vector2(164, 382)
 metadata/tipo = "cofre"
 metadata/nombre = "Abrir cofre"
 metadata/recompensa = "mochila"
@@ -578,7 +578,7 @@ texture = ExtResource("nuevo_cofre")
 scale = Vector2(2, 2)
 
 [node name="Cofre2" type="Node2D" parent="." groups=["interactuable"]]
-position = Vector2(1210, 840)
+position = Vector2(1328, 732)
 metadata/tipo = "cofre"
 metadata/nombre = "Abrir cofre"
 metadata/recompensa = "comida"
@@ -590,12 +590,23 @@ scale = Vector2(2, 2)
 
 
 
+[node name="Cofre3" type="Node2D" parent="." groups=["interactuable"]]
+position = Vector2(708, 194)
+metadata/tipo = "cofre"
+metadata/nombre = "Abrir cofre"
+metadata/recompensa = "comida"
+metadata/abierto = false
+
+[node name="Sprite2D" type="Sprite2D" parent="Cofre3"]
+texture = ExtResource("nuevo_cofre")
+scale = Vector2(2, 2)
+
 [node name="TroncoRoca1" type="Node2D" parent="." groups=["interactuable"]]
 position = Vector2(1080, 585)
 metadata/tipo = "tronco"
 metadata/nombre = "Cortar tronco"
 metadata/golpes = 0
-metadata/meta_golpes = 4
+metadata/meta_golpes = 3
 
 [node name="Sprite2D" type="Sprite2D" parent="TroncoRoca1"]
 scale = Vector2(2, 2)
@@ -620,7 +631,7 @@ position = Vector2(1160, 620)
 metadata/tipo = "tronco"
 metadata/nombre = "Cortar tronco"
 metadata/golpes = 0
-metadata/meta_golpes = 4
+metadata/meta_golpes = 3
 
 [node name="Sprite2D" type="Sprite2D" parent="TroncoRoca2"]
 scale = Vector2(2, 2)

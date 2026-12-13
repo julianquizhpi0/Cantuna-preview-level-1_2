@@ -505,9 +505,9 @@ text = "Volver al mapa"
 
 [node name="Aviso" type="Panel" parent="Interfaz/Pantalla"]
 offset_left = 142.0
-offset_top = 148.0
+offset_top = 118.0
 offset_right = 722.0
-offset_bottom = 478.0
+offset_bottom = 508.0
 theme_override_styles/panel = SubResource("modal")
 visible = false
 
@@ -529,17 +529,17 @@ horizontal_alignment = 1
 offset_left = 28.0
 offset_top = 80.0
 offset_right = 552.0
-offset_bottom = 245.0
-theme_override_font_sizes/font_size = 19
+offset_bottom = 298.0
+theme_override_font_sizes/font_size = 17
 text = ""
 mouse_filter = 2
 autowrap_mode = 2
 
 [node name="Continuar" type="Button" parent="Interfaz/Pantalla/Aviso"]
 offset_left = 28.0
-offset_top = 262.0
-offset_right = 420.0
-offset_bottom = 308.0
+offset_top = 326.0
+offset_right = 552.0
+offset_bottom = 372.0
 focus_mode = 0
 theme_override_font_sizes/font_size = 17
 text = "Comenzar"

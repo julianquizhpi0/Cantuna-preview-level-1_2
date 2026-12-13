@@ -5,9 +5,21 @@ extends Node2D
 # para que el equipo pueda leerlos y modificarlos en Fundamentos de Programacion.
 
 const HORA_INICIO: int = 22 * 60
-const HORA_APARICION_LUCIFER: int = 23 * 60
+const HORA_APARICION_LUCIFER: int = 22 * 60 + 35
+const Orientacion = preload("res://comun/orientacion.gd")
+const Notificaciones = preload("res://comun/notificaciones.gd")
+const Capitulo = preload("res://comun/capitulo.gd")
+var orientacion = Orientacion.new()
+var notificaciones
+const AmbientePueblo = preload("res://comun/ambiente_pueblo.gd")
+const CombateVisual = preload("res://comun/combate_visual.gd")
+var ambiente_pueblo = AmbientePueblo.new()
+const Pueblo = preload("res://nivel_1/scripts/pueblo.gd")
+var preguntas_vistas: Dictionary = {}
+var botones_preguntas: Dictionary = {}
+const AtrioVisual = preload("res://nivel_1/scripts/atrio_visual.gd")
 const HORA_FIN: int = 26 * 60 # 02:00 del dia siguiente
-const DURACION_REAL: float = 300.0 # Cinco minutos para representar cuatro horas ficticias.
+const DURACION_REAL: float = 210.0 # Tres minutos y medio para representar cuatro horas ficticias.
 
 const RUTA_OBJETOS: String = "res://nivel_1/assets/objetos/"
 const RUTA_PERSONAJES: String = "res://nivel_1/assets/personajes/"
@@ -25,9 +37,11 @@ var panel_lateral: Panel
 var etiqueta_hora: Label
 var etiqueta_objetivos: RichTextLabel
 var titulo_misiones: Label
-var tiempo_ordenes: float = 28.0
+var tiempo_ordenes: float = 30.0
 var indice_parada: int = 0
 const EXPLORADOR_FIJO: int = 4
+const RADIO_ENTREGA_PAN: float = 75.0
+const HAMBRE_EXPLORADOR: float = 12.0
 var ranuras_inventario: Dictionary = {}
 var firma_inventario: String = ""
 var tiempo_paso: float = 0.0
@@ -46,8 +60,10 @@ var tronco_inicial: Node2D
 var devolucion_pendiente: bool = false
 var punto_devolucion: Node2D
 var tiempo_campana: float = 0.0
-var tiempo_oleada: float = 5.5
+var tiempo_oleada: float = 4.0
 var plagas_creadas: int = 0
+var maldicion_activa: bool = false
+var sonido_aparicion: AudioStreamPlayer
 var tiempo_contacto: float = 0.0
 var provisiones_enviadas: int = 0
 var proteccion_pueblo: float = 100.0
@@ -56,12 +72,14 @@ var tiempo_drenaje_vida: float = 0.0
 var aviso_sin_energia: bool = false
 var roca_bloqueo: Node2D
 var barra_experiencia: ProgressBar
+var alerta_vida = preload("res://nivel_1/scripts/alerta_vida.gd").new()
+var experiencia_nivel = 0.0
 var etiqueta_alerta_estado: Label
 const MAX_PLAGAS: int = 8
-const META_PLAGAS: int = 12
+const META_PLAGAS: int = 7
 const MAX_PLAGAS_CREADAS: int = 32
-const META_BLOQUES: int = 4
-const VELOCIDAD_OBRA: float = 0.090
+const META_BLOQUES: int = 2
+const VELOCIDAD_OBRA: float = 0.195
 const MAX_EXPEDICIONES: int = 2
 var provisiones_recogidas: int = 0
 var tiempo_sonido_obra: float = 0.0
@@ -92,8 +110,9 @@ var boton_aceptar: Button
 var boton_rechazar: Button
 var panel_final: Panel
 var etiqueta_final: Label
-var boton_repetir: Button
 var boton_volver: Button
+var detalle_final: Label
+var nivel2_ganado: bool = false
 
 var ambiente: CanvasModulate
 var luz_linterna: PointLight2D
@@ -136,6 +155,8 @@ var herramienta_actual: String = "ninguna"
 var cargando_piedra: bool = false
 var cargando_piedra_marcada: bool = false
 var cargando_bloque_rechazado: bool = false
+var cargando_bloque_extra: bool = false
+var bloque_extra: Node2D
 var piedra_inicial_entregada: bool = false
 var lucifer_aparecio: bool = false
 var pacto_decidido: bool = false
@@ -159,29 +180,40 @@ var adelantando_reloj: bool = false
 var tiempo_adelanto: float = 0.0
 var hora_antes_adelanto: int = HORA_INICIO
 var tiempo_animacion: float = 0.0
+var pista_timer: float = 7.0
 var camara: Camera2D
 var camara_offset_original: Vector2 = Vector2(144, 0)
 
 func _ready() -> void:
+	add_child(alerta_vida)
 	get_tree().paused = false
 	set_process(true)
 	set_physics_process(true)
 	preparar_datos_de_prueba_si_hace_falta()
+	Progreso.cofres_abiertos.clear()
+	Progreso.experiencia = 0
 	preparar_mapa()
 	preparar_iluminacion()
+	mapa.add_child(ambiente_pueblo)
+	ambiente_pueblo.preparar(mapa,jugador)
 	preparar_audio()
 	crear_interfaz()
+	notificaciones = Notificaciones.new()
+	add_child(notificaciones)
+	alerta_vida.crear_estrellas(panel_lateral,Vector2(224,124),2)
 	crear_objetos_del_nivel()
 	crear_piedra_inicial()
 	tronco_inicial = crear_tronco("TroncoInicial", Vector2(800, 555), false)
 	crear_lucifer()
 	crear_diablillos()
 	crear_rocas_trabajo()
+	orientacion.preparar(self)
+	Capitulo.mostrar(self,2,"EL PRECIO DEL PACTO","22:00")
 	actualizar_interfaz()
 	mostrar_mensaje("NIVEL 2: La noche cubre Quito. El atrio está al %d%%." % int(construccion))
 	mostrar_dialogos([
-		{"nombre": "CANTUÑA", "texto": "Ya son las diez. Pulsa F para encender o apagar la linterna y ampliar tu visión. Debo continuar la obra.", "actor": "cantuna"},
-		{"nombre": "CANTUÑA", "texto": "Retira el tronco con el HACHA (2), recoge provisiones y usa el PICO (1) para llevar otra piedra al atrio.", "actor": "cantuna"}
+		{"nombre": "CANTUÑA", "texto": "Ya son las diez. Mi linterna está encendida. Pulsa F para apagarla o volver a encenderla.", "actor": "cantuna"},
+		{"nombre": "CANTUÑA", "texto": "Retira el tronco con el HACHA (2). Recoge pan y usa el PICO (1) para llevar otra piedra al atrio.", "actor": "cantuna"}
 	], "")
 
 func preparar_datos_de_prueba_si_hace_falta() -> void:
@@ -194,7 +226,7 @@ func preparar_datos_de_prueba_si_hace_falta() -> void:
 		Progreso.herramienta_equipada = "ninguna"
 		Progreso.vida = 100
 		Progreso.energia = 85
-		Progreso.experiencia = 60
+		Progreso.experiencia = 0
 		Progreso.construccion = 30
 		Progreso.comida = 2
 		Progreso.mochila_obtenida = true
@@ -256,8 +288,8 @@ func preparar_mapa() -> void:
 	atrio.add_to_group("nivel2_interactuable")
 	atrio.set_meta("tipo_nivel2", "atrio")
 	interactuables.append(atrio)
-	atrio.get_node("Construccion").value = construccion
-	atrio.get_node("ProgresoTexto").text = "OBRA: %d%%" % int(construccion)
+	atrio.get_node("Construccion").value = roundi(construccion)
+	atrio.get_node("ProgresoTexto").text = "OBRA: %d%%" % roundi(construccion)
 
 	var rosa = mapa.get_node("Rosa") as Node2D
 	rosa.add_to_group("nivel2_interactuable")
@@ -265,6 +297,15 @@ func preparar_mapa() -> void:
 	interactuables.append(rosa)
 	rosa.get_node("Rotulo").text = "DOÑA ROSA"
 	
+	# El taller y los cofres siguen en el pueblo, también si ya fueron abiertos.
+	mapa.get_node("Mesa").show()
+	mapa.get_node("Mesa/Obstaculo/CollisionShape2D").set_deferred("disabled", false)
+	for cofre in Pueblo.restaurar_cofres(mapa):
+		cofre.set_meta("tipo_nivel2", "cofre")
+		interactuables.append(cofre)
+	for vecino in Pueblo.crear(mapa):
+		vecino.set_meta("tipo_nivel2", "vecino")
+		interactuables.append(vecino)
 	# El mercado, la iglesia, los árboles y los seis faroles permanecen visibles.
 
 func preparar_iluminacion() -> void:
@@ -288,7 +329,7 @@ func preparar_iluminacion() -> void:
 	luz_linterna.color = Color(1.0, 0.84, 0.58)
 	luz_linterna.energy = 1.05
 	luz_linterna.texture_scale = 1.0
-	luz_linterna.enabled = false
+	luz_linterna.enabled = true
 	jugador.add_child(luz_linterna)
 
 func crear_textura_luz() -> Texture2D:
@@ -306,27 +347,34 @@ func crear_textura_luz() -> Texture2D:
 
 func preparar_audio() -> void:
 	reproductor_ambiente = AudioStreamPlayer.new()
+	reproductor_ambiente.bus = "Efectos"
 	reproductor_ambiente.volume_db = -24.0
 	add_child(reproductor_ambiente)
 	reproductor_musica = AudioStreamPlayer.new()
+	reproductor_musica.bus = "Musica"
 	reproductor_musica.volume_db = -12.0
 	add_child(reproductor_musica)
 	reproductor_efectos = AudioStreamPlayer.new()
+	reproductor_efectos.bus = "Efectos"
 	reproductor_efectos.volume_db = -8.0
 	add_child(reproductor_efectos)
 	reproductor_pasos = AudioStreamPlayer.new()
+	reproductor_pasos.bus = "Efectos"
 	reproductor_pasos.volume_db = -16.0
 	add_child(reproductor_pasos)
 	reproductor_obra = AudioStreamPlayer.new()
+	reproductor_obra.bus = "Efectos"
 	reproductor_obra.volume_db = -22.0
 	add_child(reproductor_obra)
 	reproductor_campana = AudioStreamPlayer.new()
+	reproductor_campana.bus = "Efectos"
 	reproductor_campana.stream = load(RUTA_EFECTOS + "campana.wav")
 	reproductor_campana.volume_db = -5.0
 	add_child(reproductor_campana)
 	reproductor_ataque = AudioStreamPlayer.new()
+	reproductor_ataque.bus = "Efectos"
 	reproductor_ataque.stream = load(RUTA_EFECTOS + "ataque_diablillo.wav")
-	reproductor_ataque.volume_db = -12.0
+	reproductor_ataque.volume_db = -8.0
 	add_child(reproductor_ataque)
 
 func iniciar_audio() -> void:
@@ -388,8 +436,8 @@ func crear_interfaz() -> void:
 	crear_etiqueta(panel_lateral, "ENERGÍA", Vector2(34, 83), Vector2(220, 17), 12, Color("#e6d9c0"))
 	barra_energia = crear_barra(panel_lateral, Vector2(16, 101), Vector2(260, 19), Color("#d8ad58"), energia)
 	crear_icono_hud("estrella", 124)
-	crear_etiqueta(panel_lateral, "EXPERIENCIA", Vector2(34, 124), Vector2(220, 17), 12, Color("#e6d9c0"))
-	barra_experiencia = crear_barra(panel_lateral, Vector2(16, 142), Vector2(260, 19), Color("#b190c7"), Progreso.experiencia)
+	crear_etiqueta(panel_lateral, "EXPERIENCIA 2/3", Vector2(34, 124), Vector2(220, 17), 12, Color("#e6d9c0"))
+	barra_experiencia = crear_barra(panel_lateral, Vector2(16, 142), Vector2(260, 19), Color("#b190c7"), 0)
 	crear_etiqueta(panel_lateral, "CONSTRUCCIÓN DEL ATRIO", Vector2(16, 165), Vector2(260, 17), 12, Color("#e6d9c0"))
 	barra_construccion = crear_barra(panel_lateral, Vector2(16, 183), Vector2(260, 19), Color("#78ad8b"), construccion)
 	etiqueta_sospecha = crear_etiqueta(panel_lateral, "SOSPECHA", Vector2(16, 206), Vector2(260, 17), 12, Color("#e6b0a0"))
@@ -398,7 +446,7 @@ func crear_interfaz() -> void:
 	relleno_sospecha.bg_color = Color("#6c9a6b")
 	barra_sospecha.add_theme_stylebox_override("fill", relleno_sospecha)
 	etiqueta_alerta_estado = crear_etiqueta(panel_lateral, "TRANQUILO", Vector2(16, 247), Vector2(260, 16), 10, Color("#a9d19a"))
-	etiqueta_comida = crear_etiqueta(panel_lateral, "PROVISIONES: 0", Vector2(16, 267), Vector2(260, 17), 12, Color("#f0d49c"))
+	etiqueta_comida = crear_etiqueta(panel_lateral, "PAN: 0", Vector2(16, 267), Vector2(260, 17), 12, Color("#f0d49c"))
 	etiqueta_herramienta = crear_etiqueta(panel_lateral, "HERRAMIENTA: NINGUNA", Vector2(16, 285), Vector2(260, 17), 12, Color("#e6d9c0"))
 	titulo_misiones = crear_rotulo_pixel(panel_lateral, "MISIONES", Vector2(16, 307), Vector2(260, 20))
 	etiqueta_objetivos = RichTextLabel.new()
@@ -491,7 +539,7 @@ func actualizar_inventario() -> void:
 			texto = "PAN %d" % comida
 			if comida > 0:
 				textura = load(RUTA_NUEVOS + "pan_pixel.png")
-				detalle = "%d provisiones · tecla 4" % comida
+				detalle = "%d panes · tecla 4" % comida
 		elif nombre == "mochila":
 			texto = "BOLSA"
 			if Progreso.mochila_obtenida:
@@ -514,7 +562,13 @@ func actualizar_inventario() -> void:
 		ranura["texto"].text = texto
 		ranura["panel"].tooltip_text = detalle
 		var borde = Color("#e7bb73") if nombre == herramienta_actual else Color("#6c5132")
-		ranura["panel"].add_theme_stylebox_override("panel", estilo(Color("#33291e"), borde))
+		if Progreso.calidades.has(nombre):
+			borde = Progreso.calidad_color(int(Progreso.calidades[nombre]))
+			ranura["texto"].add_theme_color_override("font_color", Color("#fff3ce") if nombre == herramienta_actual else borde)
+		var caja = estilo(Color("#4a3925") if nombre == herramienta_actual else Color("#33291e"), borde)
+		if nombre == herramienta_actual:
+			caja.set_border_width_all(3)
+		ranura["panel"].add_theme_stylebox_override("panel", caja)
 
 func estilo(fondo: Color, borde: Color) -> StyleBoxFlat:
 	var caja = StyleBoxFlat.new()
@@ -611,35 +665,38 @@ func crear_panel_eleccion() -> void:
 
 func crear_panel_final() -> void:
 	panel_final = Panel.new()
-	panel_final.position = Vector2(330, 190)
-	panel_final.size = Vector2(490, 270)
+	panel_final.position = Vector2(167, 163)
+	panel_final.size = Vector2(530, 322)
 	panel_final.add_theme_stylebox_override("panel", estilo(Color("#242720"), Color("#d4b16e")))
 	panel_final.hide()
 	interfaz.add_child(panel_final)
-	etiqueta_final = crear_etiqueta(panel_final, "NIVEL 2 COMPLETADO", Vector2(18, 20), Vector2(454, 42), 23, Color("#f0d49c"))
+	etiqueta_final = crear_etiqueta(panel_final, "NIVEL 2 COMPLETADO", Vector2(18, 16), Vector2(494, 92), 22, Color("#f0d49c"))
 	etiqueta_final.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var detalle = crear_etiqueta(panel_final, "El reloj marca las 02:00.\nLa decisión de Cantuña queda registrada.\nEl amanecer y la confrontación están cada vez más cerca.", Vector2(22, 76), Vector2(446, 86), 15, Color("#eee4d3"))
-	detalle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	boton_repetir = Button.new()
-	boton_repetir.text = "REPETIR NIVEL 2"
-	boton_repetir.position = Vector2(28, 188)
-	boton_repetir.size = Vector2(200, 48)
-	boton_repetir.pressed.connect(repetir_nivel)
-	panel_final.add_child(boton_repetir)
+	etiqueta_final.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	etiqueta_final.clip_text = true
+	etiqueta_final.size = Vector2(494, 92)
+	detalle_final = crear_etiqueta(panel_final, "El reloj marca las 02:00.\nLa decisión de Cantuña queda registrada.\nEl amanecer y la confrontación están cada vez más cerca.", Vector2(28, 119), Vector2(474, 96), 15, Color("#eee4d3"))
+	detalle_final.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	detalle_final.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detalle_final.clip_text = true
+	detalle_final.size = Vector2(474, 96)
 	boton_volver = Button.new()
-	boton_volver.text = "VOLVER AL NIVEL 1"
-	boton_volver.position = Vector2(250, 188)
-	boton_volver.size = Vector2(210, 48)
-	boton_volver.pressed.connect(volver_nivel1)
+	boton_volver.text = "VOLVER AL MENÚ"
+	boton_volver.position = Vector2(147, 248)
+	boton_volver.size = Vector2(236, 48)
+	boton_volver.pressed.connect(continuar_o_menu)
 	panel_final.add_child(boton_volver)
 
 func crear_objetos_del_nivel() -> void:
-	crear_objeto("Provisiones1", Vector2(460, 330), RUTA_NUEVOS + "pan_pixel.png", "provisiones", "PROVISIONES", Vector2(1.7, 1.7))
-	crear_objeto("Provisiones2", Vector2(640, 285), RUTA_NUEVOS + "pan_pixel.png", "provisiones", "PROVISIONES", Vector2(1.7, 1.7))
-	crear_objeto("Provisiones3", Vector2(800, 690), RUTA_NUEVOS + "pan_pixel.png", "provisiones", "PROVISIONES", Vector2(1.7, 1.7))
+	crear_objeto("Provisiones1", Vector2(460, 330), RUTA_NUEVOS + "pan_pixel.png", "provisiones", "PAN", Vector2(1.7, 1.7))
+	crear_objeto("Provisiones2", Vector2(640, 285), RUTA_NUEVOS + "pan_pixel.png", "provisiones", "PAN", Vector2(1.7, 1.7))
+	crear_objeto("Provisiones3", Vector2(800, 690), RUTA_NUEVOS + "pan_pixel.png", "provisiones", "PAN", Vector2(1.7, 1.7))
 	provisiones = [interactuables[-3], interactuables[-2], interactuables[-1]]
+	for i in range(3):
+		var sitios = [Vector2(210, 340), Vector2(970, 190), Vector2(1190, 825)]
+		provisiones.append(crear_objeto("ProvisionesExtra%d" % i, sitios[i], RUTA_NUEVOS + "pan_pixel.png", "provisiones", "PAN", Vector2(1.7, 1.7)))
 	campana = crear_objeto("Campana", Vector2(680, 755), RUTA_NUEVOS + "campana_pixel.png", "campana", "CAMPANA", Vector2(2, 2))
-	escondite = crear_objeto("Escondite", Vector2(340, 620), RUTA_NUEVOS + "escondite_pixel.png", "escondite", "CAJAS", Vector2(1.6, 1.6))
+	escondite = crear_objeto("Escondite", Vector2(210, 560), RUTA_NUEVOS + "escondite_pixel.png", "escondite", "CAJAS", Vector2(1.6, 1.6))
 	piedra_marcada = crear_objeto("PiedraMarcada", Vector2(1100, 760), RUTA_NUEVOS + "piedra_marcada.png", "piedra_marcada", "PIEDRA MARCADA", Vector2(1.8, 1.8))
 	piedra_marcada.hide()
 	punto_devolucion = crear_objeto("PuntoDevolucion", piedra_marcada.position, RUTA_NUEVOS + "piedra_marcada.png", "devolver_piedra", "DEVOLVER AQUÍ", Vector2(1.5, 1.5))
@@ -684,8 +741,8 @@ func crear_piedra_inicial() -> void:
 	resistencia.name = "Resistencia"
 	resistencia.position = Vector2(-28, -46)
 	resistencia.size = Vector2(56, 8)
-	resistencia.max_value = 4
-	resistencia.value = 4
+	resistencia.max_value = 3
+	resistencia.value = 3
 	resistencia.show_percentage = false
 	resistencia.add_theme_stylebox_override("background", estilo(Color("#343a32"), Color("#514635")))
 	var relleno = StyleBoxFlat.new()
@@ -823,6 +880,36 @@ func crear_rocas_trabajo() -> void:
 		mapa.add_child(roca)
 		rocas_trabajo.append(roca)
 
+func animar_aparicion_plaga(plaga: Node2D) -> void:
+	# El sprite aparece desde una pequeña nube de luz, sin detener la partida.
+	var sprite = plaga.get_node("Sprite2D") as Sprite2D
+	var escala = sprite.scale
+	sprite.scale = escala * 0.35
+	plaga.modulate.a = 0.0
+	plaga.set_meta("apareciendo", 0.65)
+	var anim = plaga.create_tween().set_parallel(true)
+	anim.tween_property(sprite, "scale", escala, 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	anim.tween_property(plaga, "modulate:a", 1.0, 0.55)
+	var aro = Line2D.new()
+	aro.width = 3.0
+	aro.default_color = Color("#f39673")
+	aro.z_index = 5
+	for i in range(25):
+		aro.add_point(Vector2.from_angle(float(i)*TAU/24.0)*25.0)
+	plaga.add_child(aro)
+	var pulso = aro.create_tween().set_parallel(true)
+	pulso.tween_property(aro,"scale",Vector2.ONE*1.8,0.6)
+	pulso.tween_property(aro,"modulate:a",0.0,0.6)
+	pulso.chain().tween_callback(aro.queue_free)
+	if sonido_aparicion == null:
+		sonido_aparicion = AudioStreamPlayer.new()
+		sonido_aparicion.bus = "Efectos"
+		add_child(sonido_aparicion)
+		sonido_aparicion.stream = load(RUTA_EFECTOS + "aparicion_diablillo.wav")
+		sonido_aparicion.volume_db = -13.0
+	if not sonido_aparicion.playing:
+		sonido_aparicion.play()
+
 func crear_plagas() -> void:
 	# Tres aparecen primero; las oleadas siguientes mantienen el límite de activos.
 	for i in range(3):
@@ -842,6 +929,11 @@ func crear_una_plaga() -> void:
 	var posiciones = [Vector2(850, 440), Vector2(1030, 560), Vector2(760, 700), Vector2(450, 435), Vector2(1230, 810), Vector2(940, 180), Vector2(560, 825), Vector2(1320, 510), Vector2(720, 125), Vector2(360, 510), Vector2(1160, 760), Vector2(650, 180)]
 	var zonas = ["Puesto", "Iglesia", "Atrio"]
 	var origen: Vector2 = posiciones[plagas_creadas % posiciones.size()]
+	# Los primeros tres se materializan cerca del jugador, fuera del puesto de Rosa.
+	if plagas_creadas < 3:
+		var cerca = [Vector2(160,-100),Vector2(280,-60),Vector2(230,-210)]
+		var punto = jugador.position + cerca[plagas_creadas]
+		origen = Vector2(clampf(punto.x,75.0,1360.0),clampf(punto.y,100.0,870.0))
 	var zona_objetivo = zonas[floori(plagas_creadas / 3.0) % zonas.size()]
 	var plaga = crear_objeto("Plaga" + str(plagas_creadas + 1), origen, RUTA_PERSONAJES + archivos[plagas_creadas % 3], "plaga", "DIABLILLO · 3/3", Vector2(1.8, 1.8))
 	plaga.set_meta("origen", origen)
@@ -854,7 +946,7 @@ func crear_una_plaga() -> void:
 	var sprite = plaga.get_node("Sprite2D") as Sprite2D
 	sprite.hframes = 3
 	sprite.vframes = 4
-	sprite.modulate = Color(1.0, 0.72, 0.72)
+	sprite.modulate = Color("#ffad9a") if str(plaga.get_meta("rol")) == "cazador" else Color("#f5d28d")
 	var barra = ProgressBar.new()
 	barra.name = "Resistencia"
 	barra.position = Vector2(-18, -38)
@@ -879,22 +971,28 @@ func crear_una_plaga() -> void:
 	plaga.add_child(estado)
 	plagas.append(plaga)
 	plagas_creadas += 1
+	animar_aparicion_plaga(plaga)
 
 func actualizar_plagas(delta: float) -> void:
-	if not pacto_decidido or pacto_aceptado:
+	if not pacto_decidido or pacto_aceptado or not maldicion_activa:
 		return
 	zona_en_riesgo = ""
 	tiempo_contacto = maxf(0.0, tiempo_contacto - delta)
 	tiempo_sonido_diablillo = maxf(0.0, tiempo_sonido_diablillo - delta)
-	if plagas_ahuyentadas < META_PLAGAS or bloques_entregados < META_BLOQUES or not hablo_con_rosa or troncos_retirados < 2 or construccion < 85.0:
+	# Una vez cumplida la cuota no aparecen más enemigos; quedan los que ya estaban.
+	if plagas_ahuyentadas < META_PLAGAS:
 		tiempo_oleada -= delta
 		if tiempo_oleada <= 0.0:
-			tiempo_oleada = 5.5
+			tiempo_oleada = 4.0 / Progreso.factor_ataques()
 			if contar_plagas_activas() < MAX_PLAGAS and plagas_creadas < MAX_PLAGAS_CREADAS:
 				crear_una_plaga()
 				mostrar_mensaje("¡Otro diablillo apareció! Algunos te persiguen y otros atacan el pueblo.")
 	for plaga in plagas:
 		if not is_instance_valid(plaga) or not plaga.visible:
+			continue
+		var apareciendo = float(plaga.get_meta("apareciendo",0.0))
+		if apareciendo > 0.0:
+			plaga.set_meta("apareciendo", apareciendo-delta)
 			continue
 		var origen: Vector2 = plaga.get_meta("origen")
 		var calma = maxf(0.0, float(plaga.get_meta("calma", 0.0)) - delta)
@@ -917,14 +1015,16 @@ func actualizar_plagas(delta: float) -> void:
 			if rol == "cazador":
 				destino = jugador.global_position
 				estado = "ACECHÁNDOTE"
-				if plaga.global_position.distance_to(jugador.global_position) < 40.0:
+				if plaga.global_position.distance_to(jugador.global_position) < 40.0 * Progreso.factor_alcance_enemigo():
 					estado = "¡ATACANDO A CANTUÑA!"
 					destino = plaga.global_position
 					if tiempo_contacto <= 0.0:
-						tiempo_contacto = 1.4
-						Progreso.vida = maxi(0, Progreso.vida - 7)
+						tiempo_contacto = 1.4 / Progreso.factor_ataques()
+						var danio = roundi(7.0 * Progreso.factor_danio())
+						Progreso.vida = maxi(0, Progreso.vida - danio)
+						CombateVisual.impacto(mapa,jugador.position,"-%d" % danio,Color("#ffa097"),jugador)
 						reproductor_ataque.play()
-						mostrar_mensaje("¡Diablillo te atacó! -7 VIDA. Come con 4 o descansa.")
+						mostrar_mensaje("¡Diablillo te atacó! -%d VIDA. Come con 4 o descansa." % danio)
 						if Progreso.vida <= 0:
 							fallar_por_agotamiento()
 							return
@@ -937,9 +1037,9 @@ func actualizar_plagas(delta: float) -> void:
 					destino = plaga.global_position
 					estado = "¡ATACANDO!"
 					var tiempo_ataque = float(plaga.get_meta("tiempo_ataque", 0.0)) + delta
-					if tiempo_ataque >= 4.4:
+					if tiempo_ataque >= 4.4 / Progreso.factor_ataques():
 						tiempo_ataque = 0.0
-						proteccion_pueblo = maxf(0.0, proteccion_pueblo - 3.5)
+						proteccion_pueblo = maxf(0.0, proteccion_pueblo - 6.5 * Progreso.factor_danio())
 						Progreso.proteccion_pueblo = proteccion_pueblo
 						sonar(RUTA_EFECTOS + "alerta.wav", -14.0)
 						mostrar_mensaje("¡Un diablillo está dañando %s! Encuéntralo y protégelo." % nombre_zona.to_lower())
@@ -951,11 +1051,18 @@ func actualizar_plagas(delta: float) -> void:
 		if tiempo_contacto < 1.0 and tiempo_sonido_diablillo <= 0.0 and plaga.global_position.distance_to(jugador.global_position) < 150.0:
 			sonar(RUTA_EFECTOS + "diablillos.wav", -23.0)
 			tiempo_sonido_diablillo = 4.5
-		mover_personaje(plaga, destino, 96.0 if calma > 0.0 else (68.0 if rol == "cazador" else 62.0), delta)
+		mover_personaje(plaga, destino, 96.0 if calma > 0.0 else (68.0 if rol == "cazador" else 62.0) * Progreso.factor_velocidad_enemiga(), delta)
 	if proteccion_pueblo <= 0.0 and not nivel_terminado:
 		fallar_defensa()
 
 func _process(delta: float) -> void:
+	if CombateVisual.congelado(mapa,delta):
+		return
+	if not nivel_terminado:
+		Progreso.tiempo_partida += delta
+	orientacion.actualizar(delta,destino_mision(),modal or nivel_terminado)
+	ambiente_pueblo.actualizar(delta,1.0,luz_linterna.enabled,false,modal or nivel_terminado)
+	alerta_vida.actualizar(float(Progreso.vida),delta,modal or nivel_terminado)
 	if nivel_terminado:
 		return
 	if adelantando_reloj:
@@ -986,6 +1093,10 @@ func _process(delta: float) -> void:
 	if modal:
 		actualizar_interfaz()
 		return
+	pista_timer -= delta
+	if pista_timer <= 0.0 and tiempo_mensaje <= 0.0 and not dialogo_activo:
+		pista_timer = 11.0
+		mostrar_pista_contextual()
 
 	iniciar_audio()
 	actualizar_pasos(delta)
@@ -997,6 +1108,14 @@ func _process(delta: float) -> void:
 	actualizar_plagas(delta)
 	if nivel_terminado:
 		return
+	if not pacto_aceptado and maldicion_activa:
+		var amenazas: Array = []
+		for plaga in plagas:
+			if is_instance_valid(plaga) and float(plaga.get_meta("apareciendo",0.0)) <= 0.0:
+				amenazas.append(plaga)
+		var blanco_guardia = Pueblo.actualizar_guardia(mapa,jugador,amenazas,delta)
+		if is_instance_valid(blanco_guardia):
+			danar_plaga(blanco_guardia,true)
 	actualizar_sospecha(delta)
 	actualizar_agotamiento(delta)
 	if modal:
@@ -1058,7 +1177,7 @@ func aparecer_lucifer() -> void:
 	# La música continúa sin reiniciarse al aparecer Lucifer.
 	reproducir_loop(reproductor_ambiente, RUTA_AUDIO + "04_ambiente/viento_suspenso_loop.wav", -21.0)
 	mostrar_dialogos([
-		{"nombre": "LUCIFER", "texto": "Vaya, Cantuña... son las once. Te quedan siete horas para terminar el atrio.", "actor": "lucifer"},
+		{"nombre": "LUCIFER", "texto": "Son las 22:35, Cantuña. Te quedan poco más de siete horas para terminar el atrio.", "actor": "lucifer"},
 		{"nombre": "CANTUÑA", "texto": "¿Cómo sabes que no podré acabarlo por mi cuenta?", "actor": "cantuna"},
 		{"nombre": "LUCIFER", "texto": "Mira tus manos cansadas y la obra incompleta. Mis seis servidores pueden hacer lo que a ti te tomaría días.", "actor": "lucifer"},
 		{"nombre": "CANTUÑA", "texto": "¿Y qué quieres a cambio de semejante ayuda?", "actor": "cantuna"},
@@ -1090,6 +1209,8 @@ func mostrar_linea_dialogo() -> void:
 
 func obtener_actor(nombre: String) -> Node2D:
 	match nombre:
+		"Bodyguard", "DonPedro":
+			return mapa.get_node_or_null(nombre) as Node2D
 		"lucifer":
 			return lucifer
 		"rosa":
@@ -1103,18 +1224,18 @@ func obtener_actor(nombre: String) -> Node2D:
 	return jugador as Node2D
 
 func ubicar_burbuja() -> void:
-	if actor_dialogo_actual == null:
-		burbuja.position = Vector2(215, 385)
-		return
-	var posicion = get_viewport().get_canvas_transform() * actor_dialogo_actual.global_position
-	var x = clampf(posicion.x - burbuja.size.x / 2.0, 8.0, 850.0 - burbuja.size.x)
-	var y = clampf(posicion.y - burbuja.size.y - 38.0, 65.0, 630.0 - burbuja.size.y)
-	burbuja.position = Vector2(x, y)
+	# La cámara centra al hablante en el tercio superior del mapa.
+	burbuja.position = Vector2(218,430)
+	if is_instance_valid(actor_dialogo_actual):
+		var punto = actor_dialogo_actual.get_global_transform_with_canvas().origin
+		if punto.y > 395.0:
+			burbuja.position.y = 70.0
 
 func avanzar_dialogo() -> void:
 	iniciar_audio()
 	if not dialogo_activo:
 		return
+	jugador.sonar_confirmacion()
 	indice_dialogo += 1
 	if indice_dialogo >= dialogos.size():
 		terminar_dialogo()
@@ -1136,16 +1257,26 @@ func terminar_dialogo() -> void:
 	elif accion == "pista_rosa":
 		hablo_con_rosa = true
 		Progreso.camino_nivel2 = "pacto_aceptado" if pacto_aceptado else "pacto_rechazado"
-		mostrar_mensaje("Doña Rosa te ha revelado una pista importante.")
+		mostrar_mensaje("Retira los 2 troncos de las cajas y escucha a Sombra con E.")
 		revelar_objetivo_secreto()
 	elif accion == "pista_diablillos":
 		conversacion_escuchada = true
 		Progreso.conversacion_escuchada = true
 		revelar_objetivo_secreto()
+		mostrar_mensaje("Busca la piedra marcada al sureste; vuelve a las cajas del oeste.")
 	elif accion == "fin_intro":
 		mostrar_mensaje("Explora el pueblo y ayuda a los trabajadores.")
 	elif accion == "activar_maldicion":
 		activar_maldicion()
+	elif accion == "buscar_rosa_rechazo":
+		lucifer.hide()
+		luz_lucifer.enabled = false
+		mostrar_mensaje("PRIMER OBJETIVO: busca a Doña Rosa antes de seguir trabajando.")
+	elif accion == "rosa_rechazo":
+		hablo_con_rosa = true
+		activar_maldicion()
+	elif accion == "buscar_rosa":
+		mostrar_mensaje("PRIMER OBJETIVO: habla con Doña Rosa, junto al puesto de flores (suroeste).")
 
 func mostrar_eleccion() -> void:
 	indicador.hide()
@@ -1155,11 +1286,11 @@ func mostrar_eleccion() -> void:
 
 func aceptar_pacto() -> void:
 	panel_eleccion.hide()
-	activar_obstaculos()
 	modal = false
 	jugador.bloqueado = false
 	pacto_decidido = true
 	pacto_aceptado = true
+	activar_obstaculos()
 	Progreso.pacto_aceptado = true
 	Progreso.camino_nivel2 = "pacto_aceptado"
 	construccion = maxf(construccion, 40.0)
@@ -1177,9 +1308,10 @@ func aceptar_pacto() -> void:
 			guardia_posicion_original = demonio.position
 	actualizar_interfaz()
 	mostrar_dialogos([
-		{"nombre": "CANTUÑA", "texto": "Pulsa E junto a un diablillo para darle órdenes. Humo ya salió a buscar comida: es nuestro explorador fijo.", "actor": "cantuna"},
-		{"nombre": "CANTUÑA", "texto": "Puedo enviar a otro a buscar provisiones. Si dejan de trabajar, debo darles una nueva orden. Sombra vigila.", "actor": "cantuna"}
-	], "")
+		{"nombre": "CANTUÑA", "texto": "Pulsa E junto a un diablillo para darle órdenes. Humo es el explorador fijo. Traerá pan automáticamente hasta que tenga hambre.", "actor": "cantuna"},
+		{"nombre": "CANTUÑA", "texto": "Puedo enviar a otro a buscar pan. Si un obrero se detiene, debo darle una orden. Si tiene hambre, debo alimentarlo.", "actor": "cantuna"},
+		{"nombre": "CANTUÑA", "texto": "Antes de organizar el trabajo, debo hablar con Doña Rosa. Está junto al puesto de flores, al suroeste.", "actor": "cantuna"}
+	], "buscar_rosa")
 
 func rechazar_pacto() -> void:
 	panel_eleccion.hide()
@@ -1194,15 +1326,20 @@ func rechazar_pacto() -> void:
 	Progreso.camino_nivel2 = "pacto_rechazado"
 	mostrar_dialogos([
 		{"nombre": "CANTUÑA", "texto": "No venderé mi alma. Prefiero terminar la obra con mis propias manos.", "actor": "cantuna"},
-		{"nombre": "LUCIFER", "texto": "Entonces conocerás mi ira. No dejaré que llegues al amanecer tan fácilmente.", "actor": "lucifer"}
-	], "activar_maldicion")
+		{"nombre": "LUCIFER", "texto": "Entonces conocerás mi ira. No dejaré que llegues al amanecer tan fácilmente.", "actor": "lucifer"},
+		{"nombre": "CANTUÑA", "texto": "Debo avisar primero a Doña Rosa. La encontraré junto al puesto de flores, al suroeste.", "actor": "cantuna"}
+	], "buscar_rosa_rechazo")
 
 func activar_maldicion() -> void:
+	if maldicion_activa:
+		return
+	maldicion_activa = true
+	tiempo_oleada = 4.0 / Progreso.factor_ataques()
 	lucifer.hide()
 	luz_lucifer.enabled = false
 	activar_obstaculos()
 	crear_plagas()
-	mostrar_mensaje("¡Comenzó la maldición! Equipa la ESPADA (3): tres golpes por diablillo.")
+	mostrar_mensaje("¡La maldición ha comenzado! Equipa la ESPADA con 3. Recupera las piedras robadas.")
 	sonar(RUTA_AUDIO + "03_eventos/aparicion_lucifer.wav", -5.0)
 
 func crear_diablillo_burbuja(texto: String) -> void:
@@ -1222,6 +1359,24 @@ func interactuar(objeto: Node2D) -> void:
 			hablar_con_rosa()
 		"provisiones":
 			recoger_provisiones(objeto)
+		"cofre":
+			Pueblo.abrir_cofre(objeto)
+			interactuables.erase(objeto)
+			if objeto.get_meta("recompensa", "comida") == "mochila" and not Progreso.mochila_obtenida:
+				Progreso.mochila_obtenida = true
+				mostrar_mensaje("¡Mochila encontrada!")
+				if is_instance_valid(notificaciones):
+					notificaciones.mostrar("OBJETO OBTENIDO", "MOCHILA", load(RUTA_OBJETOS + "mochila.png") as Texture2D)
+			else:
+				var panes = Progreso.panes_cofre(str(objeto.name))
+				comida += panes
+				mostrar_mensaje("¡Cofre abierto! Obtuviste %d de pan." % panes)
+				if is_instance_valid(notificaciones):
+					notificaciones.mostrar("OBJETO OBTENIDO", "+%d PAN" % panes, load(RUTA_NUEVOS + "pan_pixel.png") as Texture2D)
+			sonar(RUTA_EFECTOS + "cofre.wav")
+		"vecino":
+			var texto_vecino = "Mantén tus herramientas listas. El hacha corta troncos y el pico rompe rocas." if objeto.name == "DonPedro" else "Pronto cuidaré del atrio. Por ahora, protege tu vida y la del pueblo."
+			mostrar_dialogos([{"nombre": str(objeto.get_meta("nombre")), "texto": texto_vecino, "actor": str(objeto.name)}], "")
 		"diablillo":
 			abrir_orden(objeto)
 		"tronco":
@@ -1240,6 +1395,8 @@ func interactuar(objeto: Node2D) -> void:
 			ahuyentar_plaga(objeto)
 		"piedra_recuperada":
 			recoger_piedra_recuperada(objeto)
+		"bloque_extra":
+			recoger_bloque_extra(objeto)
 		_:
 			mostrar_mensaje("No hay nada que hacer aquí.")
 
@@ -1252,21 +1409,24 @@ func picar_piedra_inicial(objeto: Node2D) -> void:
 		return
 	if tiempo_golpe > 0.0:
 		return
-	if energia < 5.0:
+	if energia < Progreso.costo_energia(5.0):
 		mostrar_mensaje("No tienes suficiente energía. Come con 4 o descansa con Doña Rosa.")
 		return
-	energia -= 5.0
+	energia -= Progreso.costo_energia(5.0)
 	tiempo_golpe = 0.35
 	golpes_piedra += 1
-	objeto.get_node("Resistencia").value = 4 - golpes_piedra
+	objeto.get_node("Resistencia").value = 3 - golpes_piedra
 	sonar(RUTA_AUDIO + "01_interacciones/piedra_pico_01.wav")
-	mostrar_mensaje("Piedra extraída: %d/4 golpes." % golpes_piedra)
-	if golpes_piedra >= 4:
+	jugador.mostrar_impacto(objeto.global_position, "pico")
+	mostrar_mensaje("Piedra extraída: %d/3 golpes." % golpes_piedra)
+	if golpes_piedra >= 3:
 		objeto.hide()
 		cargando_piedra = true
 		jugador.cargando = true
 		jugador.get_node("Carga").texture = load(RUTA_OBJETOS + "bloque.png")
 		jugador.get_node("Carga").show()
+		if is_instance_valid(notificaciones):
+			notificaciones.mostrar("OBJETO OBTENIDO", "BLOQUE DE PIEDRA", load(RUTA_OBJETOS + "bloque.png") as Texture2D)
 		mostrar_mensaje("¡Bloque listo! Llévalo físicamente hasta el atrio y pulsa E.")
 	actualizar_interfaz()
 
@@ -1275,13 +1435,12 @@ func interactuar_atrio() -> void:
 		cargando_piedra = false
 		jugador.cargando = false
 		jugador.get_node("Carga").hide()
-		var bloque = Sprite2D.new()
-		bloque.texture = load(RUTA_OBJETOS + "bloque.png")
-		bloque.scale = Vector2(1.5, 1.5)
-		bloque.position = Vector2(30 + int((construccion - 30.0) / 10.0) * 18, -18)
-		mapa.get_node("Atrio").add_child(bloque)
 		sonar(RUTA_AUDIO + "01_interacciones/construccion_martillo_01.wav")
-		if cargando_bloque_rechazado:
+		if cargando_bloque_extra:
+			cargando_bloque_extra = false
+			construccion = minf(85.0, construccion + 12.0)
+			mostrar_mensaje("¡Bloque adicional colocado! Atrio al %d%%." % roundi(construccion))
+		elif cargando_bloque_rechazado:
 			cargando_bloque_rechazado = false
 			bloques_entregados += 1
 			Progreso.piedras_recuperadas = bloques_entregados
@@ -1303,7 +1462,9 @@ func interactuar_atrio() -> void:
 func hablar_con_rosa() -> void:
 	if comida <= 0:
 		comida += 2
-		mostrar_mensaje("Doña Rosa te entrega dos provisiones para que puedas continuar.")
+		mostrar_mensaje("Doña Rosa te entrega 2 panes para que puedas continuar.")
+		if is_instance_valid(notificaciones):
+			notificaciones.mostrar("OBJETO OBTENIDO", "+2 PAN", load(RUTA_NUEVOS + "pan_pixel.png") as Texture2D)
 	if energia < 100.0 or Progreso.vida < 100:
 		energia = 100.0
 		Progreso.energia = 100
@@ -1314,33 +1475,37 @@ func hablar_con_rosa() -> void:
 		mostrar_mensaje("Descansaste con Doña Rosa. Vida y energía recuperadas al 100%.")
 	if not pacto_decidido:
 		mostrar_dialogos([
-			{"nombre": "DOÑA ROSA", "texto": "La noche está extraña, Cantuña. No te alejes de los faroles y ten cuidado con las sombras.", "actor": "rosa"}
+			{"nombre": "DOÑA ROSA", "texto": "¡Achachay! La noche quiteña está extraña, Cantuña. No te alejes de los faroles y ten cuidado con las sombras.", "actor": "rosa"}
 		], "")
 		return
 	if hablo_con_rosa:
-		mostrar_dialogos([
-			{"nombre": "DOÑA ROSA", "texto": "Descansa cuanto necesites, muchacho. Aún queda trabajo.", "actor": "rosa"}
-		], "")
+		mostrar_mensaje("Doña Rosa: Descansa cuanto necesites. Vida y energía al 100%.")
 		return
 	if pacto_aceptado:
 		mostrar_dialogos([
 			{"nombre": "DOÑA ROSA", "texto": "Cantuña, escucha. Lucifer prometió que todas las piedras estarían colocadas al amanecer.", "actor": "rosa"},
 			{"nombre": "CANTUÑA", "texto": "¿Y si falta una sola piedra?", "actor": "cantuna"},
-			{"nombre": "DOÑA ROSA", "texto": "Entonces no habrá cumplido su promesa. Busca la piedra marcada y escóndela donde los diablillos no puedan encontrarla.", "actor": "rosa"}
+			{"nombre": "DOÑA ROSA", "texto": "Entonces no habrá cumplido su promesa. Primero retira los dos troncos que tapan las cajas, al norte de mi puesto. Luego escucha a Sombra con E.", "actor": "rosa"},
+			{"nombre": "DOÑA ROSA", "texto": "Sombra conoce las condiciones del trato. Acércate a él y elige ESCUCHAR A SOMBRA; así sabrás qué piedra debes ocultar.", "actor": "rosa"}
 		], "pista_rosa")
 	else:
 		mostrar_dialogos([
-			{"nombre": "DOÑA ROSA", "texto": "Hiciste bien en rechazarlo. Los diablillos están robándose las piedras del atrio: derrótalos para recuperarlas.", "actor": "rosa"},
-			{"nombre": "DOÑA ROSA", "texto": "Equipa la ESPADA con 3: necesitas tres golpes por criatura. Si te rodean o atacan el pueblo, toca la campana.", "actor": "rosa"}
-		], "pista_rosa")
+			{"nombre": "DOÑA ROSA", "texto": "Hiciste bien en rechazarlo. Pero, una vez que Lucifer conoce tu nombre, no te deja en paz tan fácilmente.", "actor": "rosa"},
+			{"nombre": "CANTUÑA", "texto": "¿Qué puedo hacer si envía a sus criaturas contra el pueblo?", "actor": "cantuna"},
+			{"nombre": "DOÑA ROSA", "texto": "Intentarán robar las piedras del atrio. Derrótalas y recupera lo que se lleven. Equipa la ESPADA con 3 y golpea con E.", "actor": "rosa"},
+			{"nombre": "DOÑA ROSA", "texto": "Tres golpes las ahuyentan. Si te rodean, toca la campana. ¡Escucha! Ya vienen...", "actor": "rosa"}
+		], "rosa_rechazo")
 
 func recoger_provisiones(objeto: Node2D) -> void:
 	objeto.hide()
 	objeto.remove_from_group("nivel2_interactuable")
-	comida += 2
+	var panes = Progreso.panes_suelo(1 if str(objeto.name).begins_with("ProvisionesExtra") else 2)
+	comida += panes
 	provisiones_recogidas += 1
 	sonar(RUTA_AUDIO + "03_eventos/recurso_obtenido.wav")
-	mostrar_mensaje("Encontraste dos raciones de comida. Llevas %d." % comida)
+	mostrar_mensaje("Obtuviste %d de pan. Total: %d." % [panes, comida])
+	if is_instance_valid(notificaciones):
+		notificaciones.mostrar("OBJETO OBTENIDO", "+%d PAN" % panes, load(RUTA_NUEVOS + "pan_pixel.png") as Texture2D)
 	actualizar_interfaz()
 
 func alimentar_diablillo(objeto: Node2D) -> void:
@@ -1381,6 +1546,9 @@ func recoger_piedra_marcada(objeto: Node2D) -> void:
 	if not hablo_con_rosa:
 		mostrar_mensaje("Primero habla con Doña Rosa. Necesitas saber por qué esta piedra es importante.")
 		return
+	if not conversacion_escuchada:
+		mostrar_mensaje("Primero escucha a Sombra con E.")
+		return
 	if cargando_piedra or cargando_piedra_marcada:
 		mostrar_mensaje("Ya llevas un bloque. Primero deja la carga.")
 		return
@@ -1390,9 +1558,12 @@ func recoger_piedra_marcada(objeto: Node2D) -> void:
 	jugador.get_node("Carga").show()
 	objeto.hide()
 	sospecha = minf(100.0, sospecha + 12.0)
+	if is_instance_valid(notificaciones):
+		notificaciones.mostrar("OBJETO OBTENIDO", "PIEDRA MARCADA", load(RUTA_NUEVOS + "piedra_marcada.png") as Texture2D)
 	mostrar_mensaje("Llevas la piedra marcada. Evita que Sombra te descubra.")
 	mostrar_dialogos([
-		{"nombre": "CANTUÑA", "texto": "Sombra sospechará si me ve con esta piedra. Apaga la linterna, aléjate de él o usa la campana para distraerlo.", "actor": "cantuna"}
+		{"nombre": "CANTUÑA", "texto": "Llevaré la piedra a las cajas del oeste, al norte del puesto de Rosa. Debo apagar la linterna con F.", "actor": "cantuna"},
+		{"nombre": "CANTUÑA", "texto": "Tocar la campana distrae a Sombra durante 12 segundos. Cuando esté lejos, pulsa E junto a las cajas despejadas.", "actor": "cantuna"}
 	], "")
 
 func tocar_campana() -> void:
@@ -1400,7 +1571,7 @@ func tocar_campana() -> void:
 		mostrar_mensaje("La campana vuelve a estar lista en %d s." % ceili(tiempo_campana))
 		return
 	reproductor_campana.play()
-	if not pacto_decidido:
+	if not pacto_decidido or (not pacto_aceptado and not maldicion_activa):
 		mostrar_mensaje("La campana del pueblo.")
 		return
 	tiempo_campana = 15.0
@@ -1425,14 +1596,20 @@ func esconder_piedra() -> void:
 	if piedra_escondida:
 		mostrar_mensaje("La piedra está a salvo entre las cajas. No llames la atención.")
 		return
-	if not pacto_decidido or not pacto_aceptado or not hablo_con_rosa or not conversacion_escuchada:
+	if not pacto_decidido or not pacto_aceptado or not hablo_con_rosa:
 		mostrar_mensaje("Unas cajas antiguas. Entre ellas podría ocultarse algo.")
+		return
+	if not conversacion_escuchada:
+		mostrar_mensaje("Acércate a Sombra, pulsa E y elige ESCUCHAR A SOMBRA.")
+		return
+	if troncos_retirados < 2:
+		mostrar_mensaje("Retira los dos troncos del escondite con el HACHA [2].")
 		return
 	if devolucion_pendiente:
 		mostrar_mensaje("Sombra te vigila: devuelve la piedra a donde la encontraste.")
 		return
 	if not cargando_piedra_marcada:
-		mostrar_mensaje("Primero recoge la piedra marcada al este del mapa.")
+		mostrar_mensaje("Primero recoge la piedra marcada al sureste del mapa.")
 		return
 	if not hablo_con_rosa:
 		mostrar_mensaje("Primero habla con Doña Rosa.")
@@ -1455,19 +1632,30 @@ func esconder_piedra() -> void:
 	actualizar_interfaz()
 
 func ahuyentar_plaga(objeto: Node2D) -> void:
+	if float(objeto.get_meta("apareciendo",0.0)) > 0.0:
+		return
 	if pacto_aceptado:
 		mostrar_mensaje("Los diablillos están trabajando para ti. No los ataques.")
 		return
 	if herramienta_actual != "espada":
-		mostrar_mensaje("Necesitas la ESPADA. Equípala con 3 y pulsa ESPACIO o E cerca del enemigo.")
+		mostrar_mensaje("Necesitas la ESPADA. Equípala con 3 y pulsa E cerca del enemigo.")
 		return
 	if tiempo_golpe > 0.0:
 		return
-	if energia < 3.0:
+	if energia < Progreso.costo_energia(4.0):
 		mostrar_mensaje("No tienes suficiente estamina. Descansa con Doña Rosa.")
 		return
-	energia -= 3.0
+	energia -= Progreso.costo_energia(4.0)
 	tiempo_golpe = 0.40
+	jugador.mostrar_corte(objeto.global_position)
+	danar_plaga(objeto, false)
+
+func danar_plaga(objeto: Node2D, por_guardia: bool) -> void:
+	if not is_instance_valid(objeto) or not plagas.has(objeto) or float(objeto.get_meta("apareciendo",0.0)) > 0.0:
+		return
+	CombateVisual.impacto(mapa,objeto.position,"-1",Color("#ffe0a5"),objeto)
+	if not por_guardia:
+		CombateVisual.hitstop(mapa,0.055)
 	var golpes = int(objeto.get_meta("golpes", 0)) + 1
 	objeto.set_meta("golpes", golpes)
 	objeto.get_node("Resistencia").value = 3 - golpes
@@ -1475,30 +1663,46 @@ func ahuyentar_plaga(objeto: Node2D) -> void:
 	if golpes < 3:
 		objeto.get_node("Rotulo").text = "DIABLILLO · %d/3" % (3 - golpes)
 		objeto.modulate = Color(1.0, 0.65, 0.65)
-		var direccion = (objeto.global_position - jugador.global_position).normalized()
-		objeto.global_position += direccion * 12.0
-		mostrar_mensaje("Golpe acertado: %d/3." % golpes)
+		if not por_guardia:
+			var direccion = (objeto.global_position - jugador.global_position).normalized()
+			objeto.global_position += direccion * 12.0
+			mostrar_mensaje("Golpe acertado: %d/3." % golpes)
 		return
 	objeto.remove_from_group("nivel2_interactuable")
-	objeto.hide()
 	plagas.erase(objeto)
 	interactuables.erase(objeto)
 	var lugar_caida: Vector2 = objeto.position
-	objeto.queue_free()
+	CombateVisual.desaparecer(objeto)
 	plagas_ahuyentadas += 1
+	Progreso.enemigos_derrotados += 1
 	proteccion_pueblo = minf(100.0, proteccion_pueblo + 3.0)
 	Progreso.proteccion_pueblo = proteccion_pueblo
-	Progreso.experiencia = mini(100, Progreso.experiencia + 5)
 	Progreso.plagas_ahuyentadas = plagas_ahuyentadas
 	if tiempo_sonido_diablillo <= 0.0:
 		sonar(RUTA_EFECTOS + "diablillos.wav", -24.0)
 		tiempo_sonido_diablillo = 3.8
 	mostrar_mensaje("¡Diablillo ahuyentado! %d/%d." % [plagas_ahuyentadas, META_PLAGAS])
-	if plagas_ahuyentadas in [2, 5, 8, 11]:
+	if plagas_ahuyentadas in [2, 5]:
 		var bloque = crear_objeto("PiedraRobada" + str(plagas_ahuyentadas), lugar_caida, RUTA_OBJETOS + "bloque.png", "piedra_recuperada", "PIEDRA ROBADA", Vector2(1.8, 1.8))
 		piedras_recuperadas.append(bloque)
 		mostrar_mensaje("¡Soltó una piedra robada! Llévala al atrio.")
 	actualizar_interfaz()
+
+func recoger_bloque_extra(objeto: Node2D) -> void:
+	if cargando_piedra or cargando_piedra_marcada:
+		mostrar_mensaje("Primero entrega la piedra que llevas.")
+		return
+	cargando_piedra = true
+	cargando_bloque_extra = true
+	jugador.cargando = true
+	jugador.get_node("Carga").texture = load(RUTA_OBJETOS + "bloque.png")
+	jugador.get_node("Carga").show()
+	objeto.hide()
+	objeto.remove_from_group("nivel2_interactuable")
+	interactuables.erase(objeto)
+	if is_instance_valid(notificaciones):
+		notificaciones.mostrar("OBJETO OBTENIDO", "BLOQUE ADICIONAL", load(RUTA_OBJETOS + "bloque.png") as Texture2D)
+	mostrar_mensaje("Lleva el bloque adicional al atrio. Aporta hasta 12% de obra.")
 
 func recoger_piedra_recuperada(objeto: Node2D) -> void:
 	if cargando_piedra or cargando_piedra_marcada:
@@ -1511,6 +1715,8 @@ func recoger_piedra_recuperada(objeto: Node2D) -> void:
 	jugador.get_node("Carga").show()
 	objeto.hide()
 	objeto.remove_from_group("nivel2_interactuable")
+	if is_instance_valid(notificaciones):
+		notificaciones.mostrar("OBJETO OBTENIDO", "PIEDRA RECUPERADA", load(RUTA_OBJETOS + "bloque.png") as Texture2D)
 	mostrar_mensaje("Bloque recuperado. Llévalo al atrio.")
 
 func actualizar_trabajadores(delta: float) -> void:
@@ -1521,7 +1727,7 @@ func actualizar_trabajadores(delta: float) -> void:
 	# Una interrupción cada cierto tiempo, nunca todos a la vez.
 	tiempo_ordenes -= delta
 	if tiempo_ordenes <= 0.0:
-		tiempo_ordenes = 24.0
+		tiempo_ordenes = 30.0
 		for intento in range(4):
 			var candidato = (indice_parada + intento) % 4
 			if diablillos[candidato]["tarea"] == "obra" and float(diablillos[candidato]["energia"]) > 12.0 and construccion < 85.0:
@@ -1556,36 +1762,41 @@ func actualizar_trabajadores(delta: float) -> void:
 			else:
 				destino = guardia_posicion_original + Vector2(cos(tiempo_animacion * 0.35) * 80.0, sin(tiempo_animacion * 0.35) * 55.0)
 			resistencia = maxf(0.0, resistencia - delta * 0.10)
-		elif tarea == "descanso":
-			estado = "DESCANSANDO"
-			resistencia = minf(100.0, resistencia + delta * 1.4)
+			if hablo_con_rosa and not conversacion_escuchada and estado == "VIGILANDO":
+				estado = "¡ESCUCHA CON E!"
 		elif tarea == "provisiones":
-			# Explorar cuesta energía, pero el diablillo siempre intenta regresar contigo.
-			resistencia = maxf(0.0, resistencia - delta * 1.15)
-			if int(datos["etapa"]) == 0 and resistencia > 12.0:
-				estado = "EXPLORANDO"
-				destino = Vector2(460, 350) if i % 2 == 0 else Vector2(620, 780)
-				if demonio.global_position.distance_to(destino) < 14.0:
-					datos["viaje"] += delta
-					if float(datos["viaje"]) >= 2.0:
-						datos["etapa"] = 1
-						datos["viaje"] = 0.0
+			# Etapa 0: buscar pan. Etapa 1: entregar una carga real al jugador.
+			# No se crea comida si el explorador se queda sin energía antes de recogerla.
+			if int(datos["etapa"]) == 0:
+				if resistencia <= HAMBRE_EXPLORADOR:
+					estado = "HAMBRIENTO"
+				else:
+					resistencia = maxf(0.0, resistencia - delta * 1.35)
+					estado = "EXPLORANDO"
+					destino = Vector2(460, 350) if i % 2 == 0 else Vector2(620, 780)
+					if demonio.global_position.distance_to(destino) < 20.0:
+						datos["viaje"] += delta
+						if float(datos["viaje"]) >= 2.0:
+							datos["etapa"] = 1
+							datos["viaje"] = 0.0
 			else:
-				datos["etapa"] = 1
+				# Siempre entrega el pan que ya recogió, incluso si llega hambriento.
+				resistencia = maxf(0.0, resistencia - delta * 1.35)
 				estado = "REGRESANDO"
-				destino = jugador.global_position + Vector2(-22.0 + float(i % 3) * 22.0, 24.0 + float(i % 2) * 15.0)
-				if demonio.global_position.distance_to(destino) < 13.0:
-					var cantidad = 2 if resistencia >= 38.0 else 1
+				destino = jugador.global_position
+				if demonio.global_position.distance_to(jugador.global_position) <= RADIO_ENTREGA_PAN:
+					var cantidad = 2 if resistencia >= 70.0 and Progreso.dificultad <= 1 else 1
 					comida += cantidad
 					provisiones_enviadas += cantidad
 					Progreso.comida = comida
-					datos["tarea"] = "esperar"
 					datos["etapa"] = 0
 					datos["viaje"] = 0.0
-					estado = "ESPERANDO ORDEN"
-					destino = jugador.global_position + Vector2(-22.0 + float(i % 3) * 22.0, 24.0 + float(i % 2) * 15.0)
+					estado = "HAMBRIENTO" if resistencia <= HAMBRE_EXPLORADOR else "EXPLORANDO"
+					destino = demonio.global_position
 					sonar(RUTA_AUDIO + "03_eventos/recurso_obtenido.wav", -10.0)
-					mostrar_mensaje("%s volvió contigo con +%d provisiones. Espera una nueva orden." % [str(datos["nombre"]), cantidad])
+					if is_instance_valid(notificaciones):
+						notificaciones.mostrar("PROVISIONES ENTREGADAS", "+%d PAN" % cantidad, load(RUTA_NUEVOS + "pan_pixel.png") as Texture2D)
+					mostrar_mensaje("%s entregó +%d panes. %s" % [str(datos["nombre"]), cantidad, "Necesita alimento." if resistencia <= HAMBRE_EXPLORADOR else "Volverá a explorar."])
 		elif tarea == "pausa":
 			estado = "¡SIN ORDEN!"
 		elif tarea == "esperar":
@@ -1596,7 +1807,7 @@ func actualizar_trabajadores(delta: float) -> void:
 			destino = demonio.global_position
 		else:
 			trabajando += 1
-			resistencia = maxf(0.0, resistencia - delta * 0.78)
+			resistencia = maxf(0.0, resistencia - delta * 0.96)
 			var roca = rocas_trabajo[i % rocas_trabajo.size()]
 			var posicion_roca = roca.global_position + Vector2(32.0, 15.0 + 11.0 * (i % 3))
 			var posicion_atrio = mapa.get_node("Atrio").global_position + Vector2(-90.0 + 34.0 * i, 70.0)
@@ -1623,7 +1834,9 @@ func actualizar_trabajadores(delta: float) -> void:
 		demonio.get_node("Energia").value = resistencia
 		demonio.get_node("Estado").text = estado
 		var color_estado = Color.WHITE
-		if estado == "HAMBRIENTO":
+		if estado == "¡ESCUCHA CON E!":
+			color_estado = Color("#ffdc91")
+		elif estado == "HAMBRIENTO":
 			color_estado = Color("#ed977a")
 		elif estado == "EXPLORANDO":
 			color_estado = Color("#9ed6d0")
@@ -1635,7 +1848,7 @@ func actualizar_trabajadores(delta: float) -> void:
 			color_estado = Color("#a9d69c")
 		demonio.get_node("Estado").modulate = color_estado
 		demonio.modulate = Color(0.7, 0.7, 0.7) if estado == "HAMBRIENTO" else Color.WHITE
-		mover_personaje(demonio, destino, 75.0 if i == 5 else (72.0 if tarea == "provisiones" else 66.0), delta)
+		mover_personaje(demonio, destino, 75.0 if i == 5 else (108.0 if estado == "REGRESANDO" else (88.0 if tarea == "provisiones" else 66.0)), delta)
 		var dibujo = demonio.get_node_or_null("Sprite2D") as Sprite2D
 		if dibujo != null:
 			dibujo.position.y = -absf(sin(tiempo_animacion * 9.0 + i)) * 3.0 if estado == "PICANDO" else 0.0
@@ -1646,7 +1859,8 @@ func actualizar_trabajadores(delta: float) -> void:
 			carga.visible = estado == "TRANSPORTANDO"
 		diablillos[i] = datos
 	var camino_libre = 0.80 if troncos_retirados < 2 else 1.0
-	construccion = minf(85.0, construccion + delta * float(trabajando) * VELOCIDAD_OBRA * camino_libre)
+	var impulso_obra = 1.08 if pacto_aceptado else 1.0
+	construccion = minf(85.0, construccion + delta * float(trabajando) * VELOCIDAD_OBRA * camino_libre * impulso_obra)
 	Progreso.construccion = int(construccion)
 
 func actualizar_sospecha(delta: float) -> void:
@@ -1713,7 +1927,8 @@ func fallar_por_agotamiento() -> void:
 	jugador.bloqueado = true
 	actualizar_interfaz()
 	panel_final.show()
-	etiqueta_final.text = "CANTUÑA HA CAÍDO\nVuelve a intentarlo."
+	etiqueta_final.text = "CANTUÑA HA CAÍDO"
+	detalle_final.text = "Cantuña se ha quedado sin fuerzas. Puedes volver al menú principal."
 
 func fallar_defensa() -> void:
 	if nivel_terminado:
@@ -1723,7 +1938,8 @@ func fallar_defensa() -> void:
 	jugador.bloqueado = true
 	actualizar_interfaz()
 	panel_final.show()
-	etiqueta_final.text = "EL PUEBLO HA CAÍDO\nLa protección llegó al 0%. ¡Inténtalo otra vez!"
+	etiqueta_final.text = "EL PUEBLO HA CAÍDO"
+	detalle_final.text = "La protección del pueblo llegó al 0%. Puedes volver al menú principal."
 
 func ser_descubierto() -> void:
 	sonar(RUTA_EFECTOS + "alerta.wav")
@@ -1769,7 +1985,7 @@ func buscar_objetivo() -> Node2D:
 	var rosa = mapa.get_node_or_null("Rosa") as Node2D
 	if devolucion_pendiente and punto_devolucion.visible and jugador.global_position.distance_to(punto_devolucion.global_position) < 82.0:
 		return punto_devolucion
-	if pacto_decidido and not pacto_aceptado and rosa != null and jugador.global_position.distance_to(rosa.global_position) < 55.0:
+	if pacto_decidido and rosa != null and jugador.global_position.distance_to(rosa.global_position) < 65.0:
 		return rosa
 	for objeto in interactuables:
 		if not is_instance_valid(objeto) or not objeto.is_visible_in_tree():
@@ -1782,6 +1998,8 @@ func buscar_objetivo() -> Node2D:
 
 func texto_interaccion(objeto: Node2D) -> String:
 	if str(objeto.get_meta("tipo_nivel2", "")) == "diablillo":
+		if int(objeto.get_meta("indice_diablillo", -1)) == 5 and hablo_con_rosa and not conversacion_escuchada:
+			return "ESCUCHAR"
 		return "DAR ORDEN"
 	match str(objeto.get_meta("tipo_nivel2", "")):
 		"piedra_inicial":
@@ -1789,9 +2007,15 @@ func texto_interaccion(objeto: Node2D) -> String:
 		"atrio":
 			return "ATRIO"
 		"rosa":
+			if pacto_decidido and not hablo_con_rosa:
+				return "HABLAR"
 			return "DESCANSAR" if energia < 100.0 or Progreso.vida < 100 else "HABLAR"
+		"cofre":
+			return "ABRIR COFRE"
+		"vecino":
+			return "HABLAR"
 		"provisiones":
-			return "RECOGER"
+			return "RECOGER PAN"
 		"diablillo":
 			return "ALIMENTAR"
 		"piedra_marcada":
@@ -1808,17 +2032,37 @@ func texto_interaccion(objeto: Node2D) -> String:
 			return "PICAR ROCA"
 		"devolver_piedra":
 			return "DEVOLVER"
-		"piedra_recuperada":
+		"bloque_extra", "piedra_recuperada":
 			return "RECOGER BLOQUE"
 	return "INTERACTUAR"
 
 func actualizar_interfaz() -> void:
 	if etiqueta_hora == null:
 		return
+	jugador.mostrar_equipo(herramienta_actual)
 	barra_vida.value = Progreso.vida
 	barra_energia.value = energia
-	barra_experiencia.value = Progreso.experiencia
-	barra_construccion.value = construccion
+	# La segunda estrella solo progresa con las tareas del nivel 2.
+	var puntos = 10.0 * float(piedra_inicial_entregada) + 5.0 * float(tronco_inicial_retirado) + 5.0 * float(provisiones_recogidas > 0)
+	if pacto_decidido:
+		# La decisión desbloquea un mínimo del 20%, aunque se hayan omitido tareas previas.
+		puntos = 20.0 + 10.0 * float(hablo_con_rosa) + 10.0 * clampf(float(troncos_retirados)/2.0,0.0,1.0)
+		if pacto_aceptado:
+			puntos += 15.0 * clampf(float(diablillos_alimentados.size())/3.0,0.0,1.0)
+			puntos += 25.0 * clampf((construccion-40.0)/45.0,0.0,1.0)
+			puntos += 10.0 * float(conversacion_escuchada) + 10.0 * float(piedra_escondida)
+		else:
+			puntos += 30.0 * clampf(float(plagas_ahuyentadas)/float(META_PLAGAS),0.0,1.0)
+			puntos += 30.0 * clampf(float(bloques_entregados)/float(META_BLOQUES),0.0,1.0)
+	experiencia_nivel = maxf(experiencia_nivel,minf(99.0,puntos))
+	Progreso.experiencia = int(experiencia_nivel)
+	barra_experiencia.value = experiencia_nivel
+	alerta_vida.actualizar_estrellas(experiencia_nivel)
+	barra_construccion.value = roundi(construccion)
+	var piedras_visibles = 3 + (1 if piedra_inicial_entregada else 0) + bloques_entregados
+	if pacto_aceptado:
+		piedras_visibles = clampi(4 + floori((construccion - 40.0) / 11.0), 4, 8)
+	AtrioVisual.actualizar(mapa, 8 if construccion >= 85.0 else piedras_visibles)
 	var valor_alerta = sospecha if pacto_aceptado or not pacto_decidido else proteccion_pueblo
 	barra_sospecha.value = valor_alerta
 	if pacto_decidido and not pacto_aceptado:
@@ -1857,10 +2101,10 @@ func actualizar_interfaz() -> void:
 	etiqueta_alerta_estado.text = estado
 	var alerta_roja = (pacto_aceptado and sospecha >= 70.0) or (pacto_decidido and not pacto_aceptado and proteccion_pueblo < 35.0)
 	etiqueta_alerta_estado.modulate = Color("#e6b095") if alerta_roja else Color.WHITE
-	etiqueta_comida.text = "PROVISIONES: %d" % comida
+	etiqueta_comida.text = "PAN: %d" % comida
 	etiqueta_herramienta.text = "HERRAMIENTA: " + herramienta_actual.to_upper()
-	mapa.get_node("Atrio/Construccion").value = construccion
-	mapa.get_node("Atrio/ProgresoTexto").text = "OBRA: %d%%" % int(construccion)
+	mapa.get_node("Atrio/Construccion").value = roundi(construccion)
+	mapa.get_node("Atrio/ProgresoTexto").text = "OBRA: %d%%" % roundi(construccion)
 
 	acomodar_misiones()
 	var texto = ""
@@ -1873,46 +2117,55 @@ func actualizar_interfaz() -> void:
 		texto += objetivo("2. EXPLORAR EL PUEBLO", provisiones_recogidas > 0)
 		if provisiones_recogidas == 0:
 			texto += "   Busca provisiones y faroles\n"
-		texto += objetivo("3. Aparición de Sombra", lucifer_aparecio)
+		texto += objetivo("3. CONTINÚA LA VIGILIA" if not lucifer_aparecio else "3. ESCUCHA AL DESCONOCIDO", lucifer_aparecio)
 	elif pacto_aceptado:
+		texto += objetivo("1. HABLAR CON DOÑA ROSA", hablo_con_rosa)
+		if not hablo_con_rosa:
+			texto += "[color=#f0d49c]   Ve al puesto de flores[/color]\n"
+		texto += objetivo("2. DESPEJAR LAS CAJAS", troncos_retirados >= 2)
+		if troncos_retirados < 2:
+			texto += "   HACHA: %d/2 troncos\n" % troncos_retirados
 		var sin_orden = 0
 		for datos in diablillos:
 			if datos["tarea"] == "pausa":
 				sin_orden += 1
 		if sin_orden > 0 and construccion < 85.0:
 			texto += "[color=#ffae75]¡REORDENA A %d![/color]\n" % sin_orden
-		texto += objetivo("1. LOS SEIS SERVIDORES", diablillos_alimentados.size() >= 3 and construccion >= 85.0 and troncos_retirados >= 2)
+		texto += objetivo("3. LOS SEIS SERVIDORES", diablillos_alimentados.size() >= 3 and construccion >= 85.0)
 		if diablillos_alimentados.size() < 3:
 			texto += "   Alimenta a 3: %d/3\n" % diablillos_alimentados.size()
 		if construccion < 85.0:
 			texto += "   Construye hasta el 85%\n"
-		if troncos_retirados < 2:
-			texto += "   Retira troncos: %d/2\n" % troncos_retirados
-		texto += objetivo("2. LAS PISTAS", hablo_con_rosa and conversacion_escuchada)
-		if not hablo_con_rosa:
-			texto += "   Habla con Doña Rosa\n"
-		if not conversacion_escuchada:
-			texto += "   Escucha a Sombra\n"
-		if hablo_con_rosa and conversacion_escuchada:
-			texto += objetivo("3. EL ENGAÑO", piedra_escondida)
-			if devolucion_pendiente:
+			if cargando_bloque_extra:
+				texto += "   Lleva el bloque al atrio\n"
+		if hablo_con_rosa:
+			texto += objetivo("4. EL ENGAÑO", piedra_escondida)
+			if not conversacion_escuchada:
+				texto += "[color=#f0d49c][b]   ¡ESCUCHA A SOMBRA [E]![/b][/color]\n"
+			elif devolucion_pendiente:
 				texto += "[color=#f4a98d]   Devuelve la piedra[/color]\n"
 			elif not piedra_escondida:
-				texto += "   Evita a Sombra y esconde la piedra\n"
+				texto += "   Lleva la piedra a las cajas (oeste)\n" if cargando_piedra_marcada else "   Busca la piedra (sureste)\n"
 		else:
-			texto += "3. OBJETIVO POR DESCUBRIR\n"
+			texto += "4. OBJETIVO POR DESCUBRIR\n"
 	else:
-		texto += objetivo("1. PROTEGER EL PUEBLO", plagas_ahuyentadas >= META_PLAGAS and troncos_retirados >= 2)
+		texto += objetivo("1. HABLAR CON DOÑA ROSA", hablo_con_rosa)
+		if not hablo_con_rosa:
+			texto += "[color=#f0d49c]   Ve al puesto de flores[/color]\n"
+		if not hablo_con_rosa:
+			texto += "2. OBJETIVO POR DESCUBRIR\n"
+			if etiqueta_objetivos.text != texto:
+				etiqueta_objetivos.text = texto
+			actualizar_inventario()
+			return
+		texto += objetivo("2. PROTEGER EL PUEBLO", plagas_ahuyentadas >= META_PLAGAS and troncos_retirados >= 2)
 		if plagas_ahuyentadas < META_PLAGAS:
 			texto += "   Ahuyenta: %d/%d\n" % [plagas_ahuyentadas, META_PLAGAS]
 		if troncos_retirados < 2:
 			texto += "   Retira troncos: %d/2\n" % troncos_retirados
-		texto += objetivo("2. RECUPERAR MATERIALES", bloques_entregados >= META_BLOQUES and construccion >= 85.0)
+		texto += objetivo("3. RECUPERAR MATERIALES", bloques_entregados >= META_BLOQUES and construccion >= 85.0)
 		if bloques_entregados < META_BLOQUES:
 			texto += "   Lleva bloques: %d/%d\n" % [bloques_entregados, META_BLOQUES]
-		texto += objetivo("3. PEDIR AYUDA", hablo_con_rosa)
-		if not hablo_con_rosa:
-			texto += "   Habla con Doña Rosa\n"
 	if etiqueta_objetivos.text != texto:
 		etiqueta_objetivos.text = texto
 	actualizar_inventario()
@@ -1921,6 +2174,72 @@ func objetivo(texto: String, completo: bool) -> String:
 	if completo:
 		return "[color=#a8d699][s]" + texto + "[/s][/color]\n"
 	return texto + "\n"
+
+func mostrar_pista_contextual() -> void:
+	if modal or nivel_terminado:
+		return
+	if not lucifer_aparecio:
+		if not tronco_inicial_retirado:
+			mostrar_mensaje("GUÍA: equipa el HACHA [2], acércate al tronco inicial y pulsa E para despejar el camino.")
+		elif not piedra_inicial_entregada:
+			if cargando_piedra:
+				mostrar_mensaje("GUÍA: lleva el bloque que cargas hasta el atrio y pulsa E para colocarlo.")
+			else:
+				mostrar_mensaje("GUÍA: equipa el PICO [1], extrae la piedra al este y lleva el bloque al atrio.")
+		elif provisiones_recogidas == 0:
+			mostrar_mensaje("GUÍA: recoge pan en los puntos de provisiones. La flecha dorada te orienta hacia el más cercano.")
+		else:
+			mostrar_mensaje("GUÍA: mantente cerca de los faroles y prepara tus herramientas. Cuando aparezca Lucifer, escucha sus condiciones.")
+		return
+	if not pacto_decidido:
+		mostrar_mensaje("GUÍA: acércate a Lucifer, escucha su propuesta y luego elige si aceptarás o rechazarás el pacto.")
+		return
+	if not hablo_con_rosa:
+		mostrar_mensaje("GUÍA: habla con Doña Rosa junto al puesto de flores, al suroeste del pueblo.")
+		return
+	if pacto_aceptado:
+		if devolucion_pendiente:
+			mostrar_mensaje("GUÍA: devuelve la piedra marcada al escondite del sureste y espera a que Sombra se aleje.")
+		elif cargando_piedra_marcada:
+			mostrar_mensaje("GUÍA: lleva la piedra a las cajas del oeste. Si Sombra vigila, usa la campana para distraerlo.")
+		elif troncos_retirados < 2:
+			mostrar_mensaje("GUÍA: equipa el HACHA [2] y retira los dos troncos que cubren las cajas del oeste (%d/2)." % troncos_retirados)
+		elif not conversacion_escuchada:
+			mostrar_mensaje("GUÍA: acércate a Sombra y pulsa E. Escucha sus indicaciones antes de esconder la piedra.")
+		elif not piedra_escondida:
+			mostrar_mensaje("GUÍA: recoge la piedra marcada al sureste y llévala al escondite de las cajas del oeste.")
+		elif diablillos_alimentados.size() < 3:
+			if comida <= 0:
+				mostrar_mensaje("GUÍA: recoge pan en los cofres o provisiones del pueblo para alimentar a los diablillos.")
+			else:
+				mostrar_mensaje("GUÍA: alimenta a tres diablillos hambrientos con E. Humo seguirá buscando pan automáticamente.")
+		elif construccion < 85.0:
+			if cargando_piedra:
+				mostrar_mensaje("GUÍA: lleva el bloque que cargas hasta el atrio y pulsa E.")
+			elif is_instance_valid(bloque_extra) and bloque_extra.visible:
+				mostrar_mensaje("GUÍA: recoge el bloque adicional y llévalo al atrio para avanzar la obra.")
+			elif is_instance_valid(roca_bloqueo) and roca_bloqueo.visible:
+				mostrar_mensaje("GUÍA: equipa el PICO [1] y rompe la roca del camino central para obtener un bloque adicional.")
+			else:
+				mostrar_mensaje("GUÍA: deja que los diablillos trabajen y atiende a los que necesiten alimento hasta completar el atrio.")
+	else:
+		if cargando_piedra:
+			mostrar_mensaje("GUÍA: lleva el bloque que cargas hasta el atrio y pulsa E para colocarlo.")
+		elif troncos_retirados < 2:
+			mostrar_mensaje("GUÍA: equipa el HACHA [2] y despeja los dos troncos que bloquean el camino (%d/2)." % troncos_retirados)
+		elif bloques_entregados < META_BLOQUES:
+			var piedra_disponible = false
+			for piedra in piedras_recuperadas:
+				if is_instance_valid(piedra) and piedra.visible:
+					piedra_disponible = true
+					break
+			if piedra_disponible:
+				mostrar_mensaje("GUÍA: recoge el bloque que soltó un diablillo y llévalo al atrio.")
+			else:
+				mostrar_mensaje("GUÍA: equipa la ESPADA [3] y ahuyenta a los diablillos. Algunos dejarán piedras que debes recuperar.")
+		elif construccion < 85.0:
+			mostrar_mensaje("GUÍA: entrega las piedras recuperadas en el atrio hasta completar el 85% de la obra.")
+
 
 func mostrar_mensaje(texto: String) -> void:
 	mensaje_texto.text = texto
@@ -1970,6 +2289,10 @@ func finalizar_nivel() -> void:
 	indicador.hide()
 	mensaje_fondo.hide()
 	actualizar_interfaz()
+	experiencia_nivel = 100.0
+	barra_experiencia.value = 100.0
+	alerta_vida.actualizar_estrellas(100.0)
+	Progreso.experiencia = 100
 	nivel_terminado = true
 	modal = true
 	jugador.bloqueado = true
@@ -1987,33 +2310,53 @@ func finalizar_nivel() -> void:
 	Progreso.diablillos_alimentados = diablillos_alimentados.size()
 	Progreso.conversacion_escuchada = conversacion_escuchada
 	Progreso.nivel2_completado = true
+	nivel2_ganado = true
+	boton_volver.text = "IR AL NIVEL 3"
 	sonar(RUTA_AUDIO + "03_eventos/mision_completada.wav")
-	panel_final.show()
 	etiqueta_final.text = "NIVEL 2 COMPLETADO\n" + ("EL PACTO SIGUE EN PIE" if pacto_aceptado else "RECHAZASTE EL PACTO")
+	await despedir_diablillos()
+	panel_final.show()
 
-func repetir_nivel() -> void:
-	Progreso.hora_ficticia = HORA_INICIO
-	Progreso.construccion = 30
-	Progreso.energia = 85
-	Progreso.vida = 100
-	Progreso.proteccion_pueblo = 100.0
-	Progreso.comida = 2
-	Progreso.pacto_aceptado = false
-	Progreso.sospecha = 0.0
-	proteccion_pueblo = 100.0
-	Progreso.piedra_escondida = false
-	Progreso.camino_nivel2 = ""
-	Progreso.diablillos_alimentados = 0
-	Progreso.conversacion_escuchada = false
-	Progreso.nivel2_completado = false
-	Progreso.plagas_ahuyentadas = 0
-	Progreso.piedras_recuperadas = 0
-	get_tree().change_scene_to_file("res://nivel_2/escenas/nivel_2.tscn")
+func despedir_diablillos() -> void:
+	# Los enemigos se congelan porque nivel_terminado ya es true.
+	var visibles: Array[Node2D] = []
+	for datos in diablillos:
+		var n = datos["nodo"] as Node2D
+		if is_instance_valid(n) and n.visible:
+			visibles.append(n)
+	for n in plagas:
+		if is_instance_valid(n) and n.visible:
+			visibles.append(n)
+	if visibles.is_empty():
+		return
+	# Muestra al menos una desaparición en cámara antes del cierre.
+	var cercano = visibles[0]
+	for n in visibles:
+		if n.global_position.distance_to(jugador.global_position) < cercano.global_position.distance_to(jugador.global_position):
+			cercano = n
+	var plano = create_tween()
+	plano.tween_property(camara,"position",cercano.global_position-jugador.global_position+Vector2(144.0/camara.zoom.x,0),0.65)
+	await plano.finished
+	# El sonido de humo se reproduce una vez por grupo.
+	for n in visibles:
+		if is_instance_valid(n):
+			CombateVisual.humo(n,0.85,false)
+	await get_tree().create_timer(0.95,false).timeout
+	var regreso = create_tween()
+	regreso.tween_property(camara,"position",Vector2(144.0/camara.zoom.x,0),0.45)
+	await regreso.finished
 
-func volver_nivel1() -> void:
-	get_tree().change_scene_to_file("res://nivel_1/escenas/nivel_1.tscn")
+# La victoria solo permite avanzar; una derrota termina la partida.
+func continuar_o_menu() -> void:
+	if nivel2_ganado:
+		Progreso.cofres_abiertos.clear()
+		get_tree().change_scene_to_file("res://nivel_3/escenas/nivel_3.tscn")
+	else:
+		get_tree().change_scene_to_file("res://comun/menu.tscn")
 
 func _unhandled_key_input(event) -> void:
+	if float(mapa.get_meta("hitstop",0.0)) > 0.0:
+		return
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if dialogo_activo:
@@ -2021,31 +2364,19 @@ func _unhandled_key_input(event) -> void:
 			avanzar_dialogo()
 			return
 		return
-	if not dialogo_activo and event.keycode == KEY_ESCAPE and panel_orden.visible:
-		cerrar_orden()
-		return
-	if event.keycode == KEY_SPACE and not modal and herramienta_actual == "espada" and pacto_decidido and not pacto_aceptado:
-		var enemigo: Node2D = null
-		var distancia_minima = 82.0
-		for plaga in plagas:
-			if not is_instance_valid(plaga) or not plaga.visible:
-				continue
-			var distancia = jugador.global_position.distance_to(plaga.global_position)
-			if distancia < distancia_minima:
-				enemigo = plaga
-				distancia_minima = distancia
-		if enemigo != null:
-			ahuyentar_plaga(enemigo)
-			return
-	if event.keycode in [KEY_E, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+	if event.keycode == KEY_E:
 		if modal:
 			return
+		objetivo_actual = buscar_objetivo()
 		if is_instance_valid(objetivo_actual) and objetivo_actual.is_visible_in_tree():
 			interactuar(objetivo_actual)
 			return
-		mostrar_mensaje("Acércate a un objeto que tenga el indicador [E].")
+		mostrar_mensaje("Acércate a un objeto o enemigo que tenga el indicador [E].")
 		return
 	if modal:
+		return
+	if event.keycode == KEY_SHIFT:
+		usar_dash()
 		return
 	if event.keycode == KEY_1:
 		equipar_herramienta("pico")
@@ -2069,12 +2400,13 @@ func equipar_herramienta(nombre: String) -> void:
 		sonar(RUTA_EFECTOS + archivo, -10.0)
 	herramienta_actual = nombre
 	Progreso.herramienta_equipada = nombre
-	mostrar_mensaje("Equipaste el %s." % nombre.to_upper())
+	var calidad = int(Progreso.calidades.get(nombre, 100))
+	mostrar_mensaje("%s · %s · %d%%" % [nombre.to_upper(), Progreso.calidad_texto(calidad), calidad])
 	actualizar_interfaz()
 
 func comer() -> void:
 	if comida <= 0:
-		mostrar_mensaje("No tienes provisiones. Busca los panes cerca del mercado.")
+		mostrar_mensaje("No tienes pan. Busca provisiones cerca del mercado.")
 		return
 	if energia >= 100.0 and Progreso.vida >= 100:
 		mostrar_mensaje("Tu vida y energía están completas.")
@@ -2117,9 +2449,14 @@ func actualizar_vision(delta: float) -> void:
 	var destino = 1.0 if luz_linterna.enabled else 1.09
 	var zoom_actual = move_toward(camara.zoom.x, destino, delta * 0.25)
 	camara.zoom = Vector2.ONE * zoom_actual
-	camara.position.x = 144.0 / zoom_actual
+	var destino_camara = Vector2(144.0 / zoom_actual, 0.0)
+	if dialogo_activo and is_instance_valid(actor_dialogo_actual):
+		destino_camara += actor_dialogo_actual.global_position - jugador.global_position + Vector2(0,105.0/zoom_actual)
+	camara.position = camara.position.lerp(destino_camara, minf(1.0,delta*7.0))
+	if dialogo_activo:
+		ubicar_burbuja()
 
-# MENÚ DE ÓRDENES: cada obrero puede trabajar, explorar o descansar.
+# MENÚ DE ÓRDENES: trabajar, explorar y alimentar. Humo explora automáticamente.
 func boton_menu(padre: Control, texto: String, posicion: Vector2, tamano: Vector2, accion: Callable) -> Button:
 	var boton = Button.new()
 	boton.text = texto
@@ -2136,7 +2473,7 @@ func boton_menu(padre: Control, texto: String, posicion: Vector2, tamano: Vector
 func crear_panel_orden() -> void:
 	panel_orden = Panel.new()
 	panel_orden.position = Vector2(222, 145)
-	panel_orden.size = Vector2(420, 350)
+	panel_orden.size = Vector2(420, 302)
 	panel_orden.add_theme_stylebox_override("panel", estilo(Color("#29271f"), Color("#c6a36a")))
 	interfaz.add_child(panel_orden)
 	titulo_orden = crear_etiqueta(panel_orden, "TRABAJADOR", Vector2(16, 12), Vector2(388, 26), 20, Color("#f0d49c"))
@@ -2145,9 +2482,8 @@ func crear_panel_orden() -> void:
 	botones_orden.append(boton_menu(panel_orden, "ALIMENTAR (+55 AGUANTE)", Vector2(16, 96), Vector2(388, 40), ejecutar_orden.bind("alimentar")))
 	botones_orden.append(boton_menu(panel_orden, "TRABAJAR EN EL ATRIO", Vector2(16, 140), Vector2(388, 40), ejecutar_orden.bind("obra")))
 	botones_orden.append(boton_menu(panel_orden, "BUSCAR PROVISIONES", Vector2(16, 184), Vector2(388, 40), ejecutar_orden.bind("provisiones")))
-	botones_orden.append(boton_menu(panel_orden, "DESCANSAR (RECUPERACIÓN LENTA)", Vector2(16, 228), Vector2(388, 40), ejecutar_orden.bind("descanso")))
 	botones_orden.append(boton_menu(panel_orden, "ESCUCHAR A SOMBRA", Vector2(16, 140), Vector2(388, 40), ejecutar_orden.bind("escuchar")))
-	boton_menu(panel_orden, "VOLVER [ESC]", Vector2(16, 295), Vector2(388, 40), cerrar_orden)
+	boton_menu(panel_orden, "VOLVER", Vector2(16, 250), Vector2(388, 40), cerrar_orden)
 	panel_orden.hide()
 
 func abrir_orden(objeto: Node2D) -> void:
@@ -2159,12 +2495,12 @@ func abrir_orden(objeto: Node2D) -> void:
 	titulo_orden.text = str(datos["nombre"]) + (" / EXPLORADOR" if trabajador_elegido == EXPLORADOR_FIJO else "")
 	var nodo_trabajador: Node2D = datos["nodo"]
 	var estado_actual = str(nodo_trabajador.get_node("Estado").text)
-	detalle_orden.text = "Aguante: %d%% · Provisiones: %d\nExploradores: %d/2 · Estado: %s" % [int(datos["energia"]), comida, contar_exploradores(), estado_actual]
+	detalle_orden.text = "Aguante: %d%% · Pan: %d\nExploradores: %d/2 · Estado: %s" % [int(datos["energia"]), comida, contar_exploradores(), estado_actual]
 	botones_orden[1].visible = not vigilante and trabajador_elegido != EXPLORADOR_FIJO
-	botones_orden[2].visible = not vigilante
-	botones_orden[3].visible = not vigilante
-	botones_orden[4].visible = vigilante and not conversacion_escuchada
-	botones_orden[2].disabled = not puede_explorar(trabajador_elegido)
+	botones_orden[2].visible = not vigilante and trabajador_elegido != EXPLORADOR_FIJO
+	botones_orden[3].visible = vigilante and not conversacion_escuchada
+	botones_orden[3].disabled = not hablo_con_rosa
+	botones_orden[2].disabled = not puede_explorar(trabajador_elegido) or str(datos["tarea"]) == "provisiones"
 	botones_orden[0].disabled = comida <= 0 or float(datos["energia"]) >= 90.0
 	modal = true
 	jugador.bloqueado = true
@@ -2203,22 +2539,25 @@ func ejecutar_orden(orden: String) -> void:
 		alimentar_diablillo(datos["nodo"])
 		return
 	if orden == "escuchar":
+		if not hablo_con_rosa:
+			mostrar_mensaje("Primero habla con Doña Rosa.")
+			return
 		mostrar_dialogos([
 			{"nombre": "SOMBRA", "texto": "El amo dijo que no debe faltar ni una sola piedra cuando salga el sol.", "actor": "diablillo"},
-			{"nombre": "CHISPA", "texto": "Si no termina la obra, el pacto no se cumple.", "actor": "chispa"}
+			{"nombre": "CHISPA", "texto": "Si falta una piedra, el pacto no se cumple. La piedra marcada está al sureste del pueblo.", "actor": "chispa"}
 		], "pista_diablillos")
 		return
 	if indice == 5:
 		return
-	if indice == EXPLORADOR_FIJO and orden == "obra":
-		mostrar_mensaje("Humo solo puede explorar o descansar.")
+	if indice == EXPLORADOR_FIJO:
+		mostrar_mensaje("Humo explora automáticamente. Solo se detiene si tiene hambre.")
 		return
 	if orden == "provisiones":
 		if not puede_explorar(indice):
 			mostrar_mensaje("Humo tiene una plaza reservada; solo otro diablillo puede explorar.")
 			return
 		if float(datos["energia"]) < 35.0:
-			mostrar_mensaje("No tiene aguante suficiente. Aliméntalo o déjalo descansar antes de explorar.")
+			mostrar_mensaje("No tiene aguante suficiente. Aliméntalo antes de explorar.")
 			return
 	datos["tarea"] = orden
 	datos["etapa"] = 0
@@ -2234,18 +2573,25 @@ func crear_panel_preguntas() -> void:
 	panel_preguntas.add_theme_stylebox_override("panel", estilo(Color("#29221f"), Color("#c75f58")))
 	interfaz.add_child(panel_preguntas)
 	crear_etiqueta(panel_preguntas, "CANTUÑA · ¿QUÉ DESEAS PREGUNTAR?", Vector2(18, 13), Vector2(464, 34), 19, Color("#f0d49c"))
-	boton_menu(panel_preguntas, "¿Cuánto tiempo queda?", Vector2(18, 58), Vector2(464, 50), preguntar.bind("tiempo"))
-	boton_menu(panel_preguntas, "¿Qué significa entregar mi alma?", Vector2(18, 116), Vector2(464, 50), preguntar.bind("alma"))
-	boton_menu(panel_preguntas, "¿Quiénes trabajarán para mí?", Vector2(18, 174), Vector2(464, 50), preguntar.bind("servidores"))
+	botones_preguntas["tiempo"] = boton_menu(panel_preguntas, "¿Cuánto tiempo queda?", Vector2(18, 58), Vector2(464, 50), preguntar.bind("tiempo"))
+	botones_preguntas["alma"] = boton_menu(panel_preguntas, "¿Qué significa entregar mi alma?", Vector2(18, 116), Vector2(464, 50), preguntar.bind("alma"))
+	botones_preguntas["servidores"] = boton_menu(panel_preguntas, "¿Quiénes trabajarán para mí?", Vector2(18, 174), Vector2(464, 50), preguntar.bind("servidores"))
 	boton_menu(panel_preguntas, "YA ENTENDÍ · DECIDIR", Vector2(18, 250), Vector2(464, 52), terminar_preguntas)
 	panel_preguntas.hide()
 
 func mostrar_preguntas() -> void:
+	for tema in preguntas_vistas:
+		var b = botones_preguntas.get(tema) as Button
+		if b != null:
+			b.add_theme_stylebox_override("normal", estilo(Color("#29241e"), Color("#61513c")))
+			b.add_theme_stylebox_override("hover", estilo(Color("#342c22"), Color("#897654")))
+			b.add_theme_color_override("font_color", Color("#a69a87"))
 	modal = true
 	jugador.bloqueado = true
 	panel_preguntas.show()
 
 func preguntar(tema: String) -> void:
+	preguntas_vistas[tema] = true
 	panel_preguntas.hide()
 	var pregunta = ""
 	var respuesta = ""
@@ -2290,7 +2636,7 @@ func activar_obstaculos() -> void:
 	# La maldición vuelve a bloquear el camino que el jugador había limpiado.
 	tronco_inicial.hide()
 	tronco_inicial.get_node("Obstaculo/CollisionShape2D").set_deferred("disabled", true)
-	var posiciones = [Vector2(800, 555), Vector2(1040, 700)]
+	var posiciones = [escondite.position + Vector2(-42, 32), escondite.position + Vector2(42, 32)] if pacto_aceptado else [Vector2(800, 555), Vector2(1040, 700)]
 	for i in range(2):
 		var posicion: Vector2 = posiciones[i]
 		# Evita materializar un obstáculo encima del protagonista.
@@ -2302,7 +2648,7 @@ func activar_obstaculos() -> void:
 		crear_roca_bloqueo()
 	# Algunas provisiones vuelven a estar disponibles después de la aparición.
 	for objeto in provisiones:
-		if not objeto.visible:
+		if not objeto.visible and str(objeto.name).begins_with("ProvisionesExtra"):
 			objeto.show()
 			if not objeto.is_in_group("nivel2_interactuable"):
 				objeto.add_to_group("nivel2_interactuable")
@@ -2342,30 +2688,34 @@ func crear_roca_bloqueo() -> void:
 	roca_bloqueo.add_child(barra)
 
 func picar_roca_bloqueo(objeto: Node2D) -> void:
+	if not objeto.visible or int(objeto.get_meta("golpes", 0)) >= 3:
+		return
 	if herramienta_actual != "pico":
 		mostrar_mensaje("Necesitas el PICO (1) para despejar esta roca.")
 		return
 	if tiempo_golpe > 0.0:
 		return
-	if energia < 4.0:
+	if energia < Progreso.costo_energia(4.0):
 		mostrar_mensaje("No tienes energía. Come con 4 o descansa con Doña Rosa.")
 		return
-	energia -= 4.0
+	energia -= Progreso.costo_energia(4.0)
 	tiempo_golpe = 0.35
 	var golpes = int(objeto.get_meta("golpes", 0)) + 1
 	objeto.set_meta("golpes", golpes)
 	objeto.get_node("Resistencia").value = 3 - golpes
 	objeto.get_node("Rotulo").text = "ROCA · %d/3" % (3 - golpes)
 	sonar(RUTA_AUDIO + "01_interacciones/piedra_pico_01.wav")
+	jugador.mostrar_impacto(objeto.global_position, "pico")
 	if golpes >= 3:
 		objeto.hide()
 		objeto.get_node("Obstaculo/CollisionShape2D").set_deferred("disabled", true)
 		if pacto_aceptado:
 			sospecha = maxf(0.0, sospecha - 5.0)
+			bloque_extra = crear_objeto("BloqueExtraPacto", objeto.position + Vector2(24, 12), RUTA_OBJETOS + "bloque.png", "bloque_extra", "BLOQUE PARA EL ATRIO", Vector2(1.8, 1.8))
 		else:
 			proteccion_pueblo = minf(100.0, proteccion_pueblo + 5.0)
 			Progreso.proteccion_pueblo = proteccion_pueblo
-		mostrar_mensaje("Roca despejada. El camino del pueblo está libre.")
+		mostrar_mensaje("¡Bloque extra! Recógelo y llévalo al atrio." if pacto_aceptado else "Roca despejada. El camino del pueblo está libre.")
 	else:
 		mostrar_mensaje("Picando roca: %d/3 golpes." % golpes)
 	actualizar_interfaz()
@@ -2376,14 +2726,15 @@ func cortar_tronco_nuevo(objeto: Node2D) -> void:
 		return
 	if tiempo_golpe > 0.0:
 		return
-	if energia < 4.0:
+	if energia < Progreso.costo_energia(4.0):
 		mostrar_mensaje("No tienes suficiente estamina. Descansa con Doña Rosa.")
 		return
-	energia -= 4.0
+	energia -= Progreso.costo_energia(4.0)
 	tiempo_golpe = 0.35
 	var golpes = int(objeto.get_meta("golpes", 0)) + 1
 	objeto.set_meta("golpes", golpes)
 	sonar(RUTA_AUDIO + "01_interacciones/madera_hacha_01.wav")
+	jugador.mostrar_impacto(objeto.global_position, "hacha")
 	objeto.get_node("Rotulo").text = "TRONCO · %d/3" % (3 - golpes)
 	if golpes >= 3:
 		objeto.hide()
@@ -2396,7 +2747,7 @@ func cortar_tronco_nuevo(objeto: Node2D) -> void:
 			return
 		if pacto_aceptado and not devolucion_pendiente:
 			sospecha = maxf(0.0, sospecha - 10.0)
-		mostrar_mensaje("Camino despejado. Troncos retirados: %d/2." % troncos_retirados)
+		mostrar_mensaje("Cajas despejadas: %d/2 troncos." % troncos_retirados if pacto_aceptado else "Camino despejado. Troncos retirados: %d/2." % troncos_retirados)
 
 func devolver_piedra() -> void:
 	if not devolucion_pendiente or not cargando_piedra_marcada:
@@ -2410,3 +2761,71 @@ func devolver_piedra() -> void:
 	sospecha = 35.0
 	tiempo_distraccion = 0.0
 	mostrar_mensaje("Devolviste la piedra. Espera a que Sombra se calme y vuelve a intentarlo.")
+
+
+func destino_mision() -> Node2D:
+	if modal or nivel_terminado:
+		return null
+	if not lucifer_aparecio:
+		if not tronco_inicial_retirado:
+			return tronco_inicial
+		if not piedra_inicial_entregada:
+			return mapa.get_node("Atrio") if cargando_piedra else piedra_inicial
+		if provisiones_recogidas == 0:
+			return Orientacion.cercano(jugador,provisiones)
+		return null
+	if not pacto_decidido:
+		return lucifer
+	if not hablo_con_rosa:
+		return mapa.get_node("Rosa")
+	if pacto_aceptado:
+		if cargando_piedra:
+			return mapa.get_node("Atrio")
+		if devolucion_pendiente:
+			return punto_devolucion
+		if troncos_retirados < 2:
+			return Orientacion.cercano(jugador,troncos_nuevos)
+		if not conversacion_escuchada:
+			return guardia
+		if not piedra_escondida:
+			return escondite if cargando_piedra_marcada else piedra_marcada
+		if diablillos_alimentados.size() < 3:
+			var pendientes: Array = []
+			for i in range(diablillos.size()):
+				var dato = diablillos[i]
+				if not diablillos_alimentados.has(i) and float(dato["energia"]) < 90.0:
+					pendientes.append(dato["nodo"])
+			return Orientacion.cercano(jugador,pendientes if comida>0 else provisiones)
+		if construccion < 85.0:
+			if is_instance_valid(bloque_extra) and bloque_extra.visible:
+				return bloque_extra
+			if is_instance_valid(roca_bloqueo) and roca_bloqueo.visible:
+				return roca_bloqueo
+			var obreros: Array = []
+			for i in range(4):
+				var dato = diablillos[i]
+				if dato["tarea"] == "pausa" or (float(dato["energia"]) <= 8.0 and comida > 0):
+					obreros.append(dato["nodo"])
+			return Orientacion.cercano(jugador,obreros)
+	else:
+		if cargando_piedra:
+			return mapa.get_node("Atrio")
+		if troncos_retirados < 2:
+			return Orientacion.cercano(jugador,troncos_nuevos)
+		var piedra = Orientacion.cercano(jugador,piedras_recuperadas)
+		if is_instance_valid(piedra) and bloques_entregados < META_BLOQUES:
+			return piedra
+		return Orientacion.cercano(jugador,plagas)
+	return null
+
+# SHIFT: un impulso corto, sin repetir por mantener la tecla.
+func usar_dash() -> void:
+	if nivel_terminado or modal or jugador.dash_recarga > 0.0 or jugador.bloqueado:
+		return
+	var costo = Progreso.costo_energia(3.0)
+	if energia < costo:
+		mostrar_mensaje("No tienes energía para el dash. Come pan con 4 o descansa.")
+		return
+	if jugador.iniciar_dash():
+		energia -= costo
+		actualizar_interfaz()
