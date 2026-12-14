@@ -452,10 +452,13 @@ func crear_interfaz() -> void:
 	boton_inicio = boton(final_panel,"VOLVER AL MENÚ",Vector2(140,228),Vector2(220,42))
 	boton_inicio.pressed.connect(volver_menu)
 	boton_inicio.hide()
-	creditos_final = crear_etiqueta(final_panel,"CRÉDITOS\nDesarrollo del videojuego\nJulian Ricardo Quizhpi Macias\nKatheryn Giuliana Vargas Yepez\nSteven Paul Flores Farias\nJohstyn Hans Figueroa Valarezo\n\nInspirado en la leyenda de Cantuña y el atrio de San Francisco (Quito).\nRecursos audiovisuales con asistencia de IA · Godot Engine (MIT)\nESPOL · PyWeekend XIX · 2026",Vector2(20,196),Vector2(460,240),15,Color("#e8d7b6"))
+	creditos_final = crear_etiqueta(final_panel,"CRÉDITOS\nDesarrollo del videojuego\nJulian Ricardo Quizhpi Macias\nKatheryn Giuliana Vargas Yepez\nSteven Paul Flores Farias\nJohstyn Hans Figueroa Valarezo\n\nInspirado en la leyenda de Cantuña\ny el atrio de San Francisco (Quito).\nRecursos audiovisuales con asistencia de IA\nGodot Engine (MIT) · ESPOL · PyWeekend XIX · 2026",Vector2(24,190),Vector2(552,280),14,Color("#e8d7b6"))
 	creditos_final.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	creditos_final.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	creditos_final.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	creditos_final.clip_text = true
+	creditos_final.add_theme_constant_override("line_spacing", 2)
+	creditos_final.size = Vector2(552,280)
 	creditos_final.hide()
 	final_panel.hide()
 	# Primero elegir la receta, igual que en el nivel 1.
@@ -858,6 +861,8 @@ func limpiar_fase() -> void:
 	creditos_final.hide()
 	final_panel.position = Vector2(186,164)
 	final_panel.size = Vector2(500,290)
+	final_texto.position = Vector2(20,18)
+	final_texto.size = Vector2(460,180)
 	final_texto.add_theme_font_size_override("font_size",19)
 	boton_reintentar.position = Vector2(140,228)
 	boton_inicio.position = Vector2(140,228)
@@ -2363,12 +2368,16 @@ func mostrar_final() -> void:
 	plano.tween_callback(final_panel.show)
 
 func mostrar_creditos_final(permitir_reintento: bool) -> void:
-	final_panel.position = Vector2(186,65)
-	final_panel.size = Vector2(500,518)
+	final_panel.position = Vector2(132,52)
+	final_panel.size = Vector2(600,544)
+	final_texto.position = Vector2(24,16)
+	final_texto.size = Vector2(552,174)
+	creditos_final.position = Vector2(24,190)
+	creditos_final.size = Vector2(552,280)
 	creditos_final.show()
 	boton_inicio.text = "VOLVER AL MENÚ"
-	boton_inicio.position = Vector2(260 if permitir_reintento else 140,456)
-	boton_reintentar.position = Vector2(20,456)
+	boton_inicio.position = Vector2(310 if permitir_reintento else 190,486)
+	boton_reintentar.position = Vector2(70,486)
 	boton_inicio.show()
 
 func volver_menu() -> void:
